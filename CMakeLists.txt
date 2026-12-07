@@ -1,0 +1,77 @@
+cmake_minimum_required(VERSION 3.20)
+project(VtsTextureGradientStudio VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(MSVC)
+    add_compile_options(/utf-8 /MP /W3)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+endif()
+
+# Locate Live2D Cubism SDK for Native (Core) — proprietary SDK not committed to this repository.
+# Developers should download Cubism SDK for Native from https://www.live2d.com/en/sdk/download/native/
+# and either place it under third_party/CubismSdkForNative/Core or pass -DCUBISM_CORE_DIR=<path>.
+set(CUBISM_CORE_DIR "" CACHE PATH "Path to Live2D CubismSdkForNative/Core directory")
+if(NOT CUBISM_CORE_DIR AND DEFINED ENV{CUBISM_CORE_DIR})
+    set(CUBISM_CORE_DIR "$ENV{CUBISM_CORE_DIR}")
+endif()
+if(NOT CUBISM_CORE_DIR)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/CubismSdkForNative/Core/include/Live2DCubismCore.h")
+        set(CUBISM_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/CubismSdkForNative/Core")
+    endif()
+endif()
+
+if(NOT EXISTS "${CUBISM_CORE_DIR}/include/Live2DCubismCore.h")
+    message(FATAL_ERROR
+        "Live2D Cubism Core SDK not found!\n"
+        "Please download the official Live2D Cubism SDK for Native from:\n"
+        "  https://www.live2d.com/en/sdk/download/native/\n"
+        "and either extract it to:\n"
+        "  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/CubismSdkForNative/\n"
+        "or pass -DCUBISM_CORE_DIR=/path/to/CubismSdkForNative/Core to CMake."
+    )
+endif()
+
+set(CUBISM_CORE_LIB_DIR "${CUBISM_CORE_DIR}/lib/windows/x86_64/143")
+if(NOT EXISTS "${CUBISM_CORE_LIB_DIR}/Live2DCubismCore_MD.lib")
+    set(CUBISM_CORE_LIB_DIR "${CUBISM_CORE_DIR}/lib/windows/x86_64/142")
+endif()
+
+add_library(Live2DCubismCore STATIC IMPORTED)
+set_target_properties(Live2DCubismCore PROPERTIES
+    IMPORTED_LOCATION_DEBUG          "${CUBISM_CORE_LIB_DIR}/Live2DCubismCore_MDd.lib"
+    IMPORTED_LOCATION_RELEASE        "${CUBISM_CORE_LIB_DIR}/Live2DCubismCore_MD.lib"
+    IMPORTED_LOCATION_RELWITHDEBINFO "${CUBISM_CORE_LIB_DIR}/Live2DCubismCore_MD.lib"
+    IMPORTED_LOCATION_MINSIZEREL     "${CUBISM_CORE_LIB_DIR}/Live2DCubismCore_MD.lib"
+    IMPORTED_LOCATION                "${CUBISM_CORE_LIB_DIR}/Live2DCubismCore_MD.lib"
+    INTERFACE_INCLUDE_DIRECTORIES    "${CUBISM_CORE_DIR}/include"
+)
+
+add_executable(VtsTextureGradientStudio
+    src/main.cpp
+    src/AtlasEngine.cpp
+    src/VtsWsClient.cpp
+)
+
+target_include_directories(VtsTextureGradientStudio PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb"
+    "${CUBISM_CORE_DIR}/include"
+)
+
+target_link_libraries(VtsTextureGradientStudio PRIVATE
+    Live2DCubismCore
+    ws2_32
+    winhttp
+    comdlg32
+    shell32
+)
+
+add_custom_command(TARGET VtsTextureGradientStudio POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/web"
+        "$<TARGET_FILE_DIR:VtsTextureGradientStudio>/web"
+)

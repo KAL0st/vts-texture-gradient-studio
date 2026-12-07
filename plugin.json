@@ -1,0 +1,18 @@
+{
+  "manifestVersion": "1.0",
+  "id": "piylive.vts-texture-gradient-studio",
+  "name": "VTS 纹理集渐变映射工坊 (Texture Gradient Studio)",
+  "version": "1.0.0",
+  "developer": "PiyLive Tools",
+  "description": "面向 VTube Studio（亦兼容 PiyLive）的独立模型纹理集渐变映射插件：支持使用前风险/原画师授权/备份确认、VTS 原生画面点选 Mesh、多图层渐变映射编辑、邻接防串色外扩与覆盖保存热读取。",
+  "category": "visual",
+  "apiVersion": "1.0",
+  "entry": {
+    "runtime": "native",
+    "command": "VtsTextureGradientStudio.exe",
+    "args": ["--no-browser", "--port", "18088", "--vts-port", "8001"]
+  },
+  "uiUrl": "http://127.0.0.1:18088",
+  "permissions": ["read_model", "read_artmesh", "tint_artmesh", "trigger_hotkey"],
+  "autoStart": false
+}

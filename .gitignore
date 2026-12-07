@@ -1,0 +1,33 @@
+# Build outputs
+build/
+out/
+x64/
+Debug/
+Release/
+*.obj
+*.o
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.zip
+
+# Proprietary Live2D SDK (never commit; download from Live2D official site)
+third_party/CubismSdkForNative/
+
+# Local runtime tokens, caches & logs
+.vts_auth_token.json
+*_token.json
+*.log
+*.tmp
+*.vtsgrad_tmp
+
+# IDE & OS
+.vs/
+.vscode/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
