@@ -1,6 +1,21 @@
+<div align="center">
+
 # VTS Texture Gradient Studio
 
-[English README](README_EN.md) | 简体中文
+**VTube Studio 独立 Live2D 模型纹理集渐变映射插件**
+
+`C++20` · `Live2D Cubism Core` · `VTube Studio Public API 1.0` · `零运行库依赖`
+
+**简体中文** | [English](README_EN.md)
+
+[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-4A7787?style=flat-square)](#快速使用推荐下载-release-绿色版)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-58856F?style=flat-square)](https://github.com/KAL0st/vts-texture-gradient-studio/releases/tag/v1.0.0)
+[![License](https://img.shields.io/badge/License-MIT-776996?style=flat-square)](LICENSE)
+[![Language](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%2F%20English-BC8341?style=flat-square)](README_EN.md)
+
+</div>
+
+---
 
 一款轻量、零运行库依赖的 **VTube Studio 独立插件**（同时兼容 [PiyLive](https://github.com/KAL0st/piylive) 插件系统），用于为 Live2D 模型的指定 **ArtMesh** 添加 **Photoshop / CSP 风格渐变映射图层（Gradient Map）**，覆盖保存全分辨率纹理集 PNG 并自动触发 VTube Studio 热读取新纹理。
 
