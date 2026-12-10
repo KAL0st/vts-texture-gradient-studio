@@ -93,6 +93,7 @@ public:
     // Backup & Restore (<modelDir>/piylive_texture_backup/)
     std::string GetBackupDirectory() const;
     bool HasOriginalBackup() const;
+    bool IsUsingBackupAsBase() const { return usingBackupAsBase_; }
     bool CreateOriginalBackup(bool overwriteExisting, std::string& outError);
     bool RestoreOriginalBackup(std::string& outError);
     bool ReloadDiskAtlases(std::string& outError);
@@ -106,11 +107,23 @@ public:
     // Encode PNG for browser preview (downscaled to maxPreviewSide if > 0 for instant response)
     bool EncodeAtlasPreviewPng(int atlasIndex, bool edited, int maxPreviewSide,
                                std::vector<uint8_t>& outPng, std::string& outError);
+    bool EncodeComposedThumbnailPng(int maxSide, std::vector<uint8_t>& outPng, std::string& outError);
 
     // Atomic full-resolution PNG overwrite save
     bool SaveAffectedAtlases(bool autoBackupIfMissing,
                              std::vector<std::string>& outSavedRelativePaths,
                              std::string& outError);
+
+    // Save composed full-resolution PNGs into a texture set directory (non-destructive snapshot)
+    bool SaveComposedAtlasesToDir(const std::string& targetRootDir,
+                                  std::vector<std::string>& outSavedRelativePaths,
+                                  std::string& outError);
+
+    // Atomically apply pre-rendered texture set PNGs onto live model textures (restoring untouched atlases from backup)
+    bool ApplyAtlasFilesFromDir(const std::string& presetAtlasesDir,
+                                bool restoreUntouchedFromBackup,
+                                std::vector<std::string>& outAppliedRelativePaths,
+                                std::string& outError);
 
     // Hit-test exact UV triangles at normalized (u, v) where v=0 bottom, v=1 top
     std::vector<std::string> HitTestMeshesAtUv(int atlasIndex, float u, float v) const;
@@ -157,6 +170,7 @@ private:
     std::string modelDir_;
     std::string modelName_;
     bool consentAccepted_ = false;
+    bool usingBackupAsBase_ = false;
     bool compositionDirty_ = true;
     uint64_t revision_ = 1;
 

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VTS Texture Gradient Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23f472b6'/%3E%3Cstop offset='100%25' stop-color='%235cb8d1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='14' fill='url(%23g)'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #111318;
@@ -240,6 +241,89 @@ label.check input { margin-top: 2px; accent-color: var(--warn); }
 }
 .toast.err { border-color: var(--danger); color: #ffd4d8; }
 .toast.ok { border-color: var(--ok); }
+
+/* Custom Color Presets */
+.custom-preset-item {
+  position: relative;
+}
+.custom-preset-del {
+  position: absolute; top: 2px; right: 3px; width: 16px; height: 16px;
+  border-radius: 4px; border: none; background: rgba(17,19,24,0.78);
+  color: var(--muted); font-size: 11px; line-height: 14px; cursor: pointer;
+  display: none; align-items: center; justify-content: center; padding: 0;
+}
+.custom-preset-item:hover .custom-preset-del { display: inline-flex; }
+.custom-preset-del:hover { color: var(--danger); background: rgba(17,19,24,0.95); }
+.inline-box {
+  background: var(--bg); border: 1px solid var(--border-hi);
+  border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+}
+
+/* Saved Texture Sets List */
+.tset-list { display: flex; flex-direction: column; gap: 7px; max-height: 290px; overflow-y: auto; }
+.tset-item {
+  display: flex; flex-direction: column; gap: 7px; padding: 8px;
+  border-radius: 8px; background: var(--subtle); border: 1px solid var(--border);
+  transition: border-color 0.14s, background 0.14s;
+}
+.tset-item.active {
+  border-color: var(--ok); background: rgba(94, 194, 140, 0.10);
+}
+.tset-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.tset-thumb {
+  width: 40px; height: 40px; border-radius: 6px; flex: 0 0 40px;
+  border: 1px solid var(--border); overflow: hidden;
+  background: repeating-conic-gradient(#262b38 0% 25%, #1d212b 0% 50%) 50% / 10px 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; color: var(--muted); font-weight: 600;
+}
+.tset-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.tset-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tset-name {
+  font-weight: 600; font-size: 12.5px; display: flex; align-items: center; gap: 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tset-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.tset-actions { display: flex; align-items: center; gap: 5px; }
+.kbd-badge {
+  display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  padding: 1px 6px; border-radius: 5px; font-size: 10.5px; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  background: var(--bg); border: 1px solid var(--border-hi); color: var(--text);
+}
+.kbd-badge.ok { border-color: rgba(94,194,140,0.6); color: var(--ok); background: var(--ok-bg); }
+.kbd-badge.err { border-color: rgba(224,108,117,0.6); color: var(--danger); background: var(--danger-bg); }
+.kbd-badge.vts { border-color: rgba(92,184,209,0.55); color: var(--accent); background: var(--accent-bg); }
+
+/* Wide Modals & Hotkey Recorder */
+.modal.modal-accent { border-color: var(--accent); }
+.modal.modal-wide { width: min(820px, 100%); }
+.hk-table { display: flex; flex-direction: column; gap: 7px; }
+.hk-row {
+  display: grid; grid-template-columns: 1.15fr 1.15fr 1.35fr;
+  gap: 8px; align-items: center;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 9px; padding: 8px 10px;
+}
+.hk-recorder {
+  display: flex; align-items: center; gap: 4px;
+}
+.hk-rec-btn {
+  flex: 1; min-width: 0; text-align: center;
+  font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border-hi);
+  border-radius: 7px; padding: 6px 8px; cursor: pointer;
+}
+.hk-rec-btn:hover { border-color: var(--accent); }
+.hk-rec-btn.recording {
+  border-color: var(--warn); background: var(--warn-bg); color: var(--warn);
+  box-shadow: 0 0 0 2px rgba(226,164,75,0.25);
+}
+.hk-status-line { font-size: 11px; margin-top: 2px; }
+.hk-status-line.ok { color: var(--ok); }
+.hk-status-line.err { color: var(--danger); }
+.hk-status-line.muted { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -258,6 +342,8 @@ label.check input { margin-top: 2px; accent-color: var(--warn); }
     <button id="btnBrowseModel" class="btn btn-sm" data-i18n="browseModel">手动选 .model3.json</button>
   </div>
   <div class="spacer"></div>
+  <div id="activeSetPill" class="pill ok hidden" style="cursor:pointer;" title="当前生效纹理集"></div>
+  <button id="btnOpenHotkeys" class="btn btn-sm" disabled>⌨ <span data-i18n="hotkeySettingsBtn">快捷键设置</span><span id="hkCountBadge" class="muted"></span></button>
   <button id="btnLang" class="btn btn-sm">EN / 中文</button>
 </div>
 
@@ -271,12 +357,27 @@ label.check input { margin-top: 2px; accent-color: var(--warn); }
         <span id="backupBadge" class="pill warn" style="padding:2px 8px;font-size:11px">--</span>
       </div>
       <div id="modelSummary" class="muted">尚未加载模型</div>
+      <div id="baseSourceHint" class="muted hidden"></div>
       <div id="hotkeyHint" class="muted hidden"></div>
       <div class="row">
         <button id="btnBackup" class="btn btn-sm" disabled data-i18n="backupNow">一键备份原图</button>
         <button id="btnRestore" class="btn btn-sm" disabled data-i18n="restoreNow">还原原始纹理</button>
         <button id="btnOpenFolder" class="btn btn-sm" disabled data-i18n="openFolder">打开目录</button>
         <button id="btnHotReloadOnly" class="btn btn-sm" disabled data-i18n="hotReloadOnly">热重载 VTS 纹理</button>
+      </div>
+    </div>
+
+    <!-- Saved Texture Sets & VTS One-Click Switch -->
+    <div class="card">
+      <div class="card-title">
+        <span data-i18n="savedSetsTitle">已保存的纹理集 (VTS 切换)</span>
+        <div class="row-nowrap">
+          <button id="btnCycleSet" class="btn btn-sm" disabled title="循环切换下一个纹理集" data-i18n="cycleBtn">循环切换</button>
+          <button id="btnManageHotkeys" class="btn btn-sm" disabled title="配置快捷键" data-i18n="hkShortBtn">⌨ 快捷键</button>
+        </div>
+      </div>
+      <div id="textureSetsList" class="tset-list">
+        <div class="muted" data-i18n="savedSetsEmpty">加载模型后，可在此管理已保存的纹理集预设并绑定快捷键在 VTS 中一键切换。</div>
       </div>
     </div>
 
@@ -352,8 +453,29 @@ label.check input { margin-top: 2px; accent-color: var(--warn); }
     <div class="card">
       <div class="card-title"><span data-i18n="layerProps">当前图层渐变映射</span></div>
       <input id="layerNameInput" class="input" placeholder="图层名称">
-      <div class="muted" data-i18n="presetsLabel">一键渐变预设</div>
+      <div class="muted" data-i18n="presetsLabel">内置渐变预设</div>
       <div id="presetsGrid" class="presets-grid"></div>
+
+      <!-- Custom Color Presets -->
+      <div class="row" style="justify-content:space-between;margin-top:2px;">
+        <span class="muted" data-i18n="customPresetsLabel">我的颜色预设</span>
+        <div class="row-nowrap">
+          <button id="btnShowSaveColorPreset" class="btn btn-sm btn-accent" data-i18n="saveColorPresetBtn">+ 保存当前配色</button>
+          <button id="btnExportColorPresets" class="btn btn-sm" title="导出自定义颜色预设 JSON" data-i18n="exportBtn">导出</button>
+          <button id="btnImportColorPresets" class="btn btn-sm" title="导入自定义颜色预设 JSON" data-i18n="importBtn">导入</button>
+          <input id="importColorFile" type="file" accept=".json" class="hidden">
+        </div>
+      </div>
+      <div id="saveColorPresetBox" class="inline-box hidden">
+        <input id="colorPresetNameInput" class="input" placeholder="输入颜色预设名称（如：冷紫银发）...">
+        <label class="check"><input type="checkbox" id="chkPresetIncludeBlend" checked><span data-i18n="presetIncludeBlend">同时保存混合模式、反转与明暗截断</span></label>
+        <div class="row">
+          <button id="btnConfirmSaveColorPreset" class="btn btn-accent btn-sm" style="flex:1;" data-i18n="confirmSave">保存预设</button>
+          <button id="btnCancelSaveColorPreset" class="btn btn-sm" data-i18n="cancel">取消</button>
+        </div>
+      </div>
+      <div id="customPresetsGrid" class="presets-grid"></div>
+      <div id="customPresetsEmpty" class="muted" style="font-size:11px;" data-i18n="customPresetsEmpty">暂无自定义颜色预设，调好渐变色带后点击「+ 保存当前配色」即可复用。</div>
 
       <div class="muted" data-i18n="rampTip">渐变色带（点击色带新增色标，拖拽下方色块移动）</div>
       <div class="ramp-box">
@@ -410,12 +532,15 @@ label.check input { margin-top: 2px; accent-color: var(--warn); }
     </div>
 
     <div class="card">
-      <div class="card-title"><span data-i18n="saveReloadTitle">覆盖保存并热读取到 VTS</span></div>
+      <div class="card-title"><span data-i18n="saveReloadTitle">保存纹理集与热读取到 VTS</span></div>
       <label class="check"><input type="checkbox" id="chkAutoBackup" checked><span data-i18n="autoBackupChk">首次覆盖保存前自动备份原始纹理至 piylive_texture_backup/</span></label>
       <label class="check"><input type="checkbox" id="chkAutoHotReload" checked><span data-i18n="autoHotReloadChk">覆盖保存后自动触发 VTube Studio 热读取新纹理</span></label>
       <label class="check"><input type="checkbox" id="chkAllowModelReload" checked><span data-i18n="allowFallbackChk">若未设置 ReloadTextures 热键，则通过重载模型刷新贴图</span></label>
-      <button id="btnOpenSaveModal" class="btn btn-warn btn-full" style="padding:10px;" disabled data-i18n="saveBtn">
-        覆盖保存纹理集并热读取新纹理
+      <button id="btnOpenSaveSetModal" class="btn btn-accent btn-full" style="padding:10px;" disabled data-i18n="saveTextureSetBtn">
+        保存为纹理集预设（支持快捷键切换）
+      </button>
+      <button id="btnOpenSaveModal" class="btn btn-warn btn-full" style="padding:9px;" disabled data-i18n="saveBtn">
+        直接覆盖保存纹理集并热读取新纹理
       </button>
     </div>
   </div>
@@ -443,9 +568,85 @@ label.check input { margin-top: 2px; accent-color: var(--warn); }
       <label class="check"><input type="checkbox" id="ack1"><span>我已了解修改模型纹理集会直接覆盖原贴图文件，并知晓其后果</span></label>
       <label class="check"><input type="checkbox" id="ack2"><span>我确认已获得原画师/版权方同意，或对该模型拥有合法修改权限</span></label>
       <label class="check"><input type="checkbox" id="ack3"><span>我已备份原始模型源文件（或同意在首次覆盖保存前自动备份初始纹理）</span></label>
+      <label class="check"><input type="checkbox" id="chkRememberConsent" checked><span class="muted">记住此模型的确认状态（下次启动桌面控制台即可直接使用已保存纹理集与快捷键）</span></label>
     </div>
     <div class="row" style="margin-top:4px;">
       <button id="btnConsentUnlock" class="btn btn-warn" style="flex:1;padding:9px;" disabled>确认以上须知并启用纹理集编辑</button>
+    </div>
+  </div>
+</div>
+
+<!-- SAVE TEXTURE SET PRESET MODAL -->
+<div id="saveTextureSetModal" class="modal-backdrop hidden">
+  <div class="modal modal-accent">
+    <h2 data-i18n="saveSetModalTitle">保存当前调整为纹理集预设</h2>
+    <div class="muted" data-i18n="saveSetModalDesc">
+      将当前全分辨率纹理渲染结果与所有渐变图层配方保存至模型目录 <code>piylive_texture_presets/</code>，之后可在控制台或 VTube Studio 内按快捷键毫秒级一键切换。
+    </div>
+    <div class="field">
+      <div class="field-head"><span data-i18n="saveSetTargetMode">保存方式</span></div>
+      <select id="tsTargetSelect">
+        <option value="__new__">+ 新建独立纹理集预设</option>
+      </select>
+    </div>
+    <div class="field">
+      <div class="field-head"><span data-i18n="saveSetNameLbl">纹理集名称</span></div>
+      <input id="tsNameInput" class="input" placeholder="例如：樱花粉发 · 演出版">
+    </div>
+    <div class="field">
+      <div class="field-head"><span data-i18n="saveSetNoteLbl">备注（可选）</span></div>
+      <input id="tsNoteInput" class="input" placeholder="例如：头发粉金渐变 + 眼睛蓝紫高亮">
+    </div>
+    <div class="warn-block">
+      <b class="a" data-i18n="saveSetHkTitle">快捷键设置（可选，也可稍后在「快捷键设置」中修改）</b>
+      <div class="hk-recorder" style="margin-top:4px;">
+        <button id="btnTsRecordHk" type="button" class="hk-rec-btn">点击录制全局快捷键（如 Ctrl+Alt+1）</button>
+        <button id="btnTsClearHk" type="button" class="btn btn-sm">清除</button>
+      </div>
+      <div class="field" style="margin-top:4px;">
+        <div class="field-head"><span data-i18n="vtsLinkLbl">可选：联动 VTube Studio 内部热键</span></div>
+        <select id="tsVtsHotkeySelect">
+          <option value="">（不绑定 VTS 内部热键）</option>
+        </select>
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="chkTsApplyNow" checked><span data-i18n="tsApplyNowChk">保存后立即应用到模型并热重载 VTube Studio</span></label>
+    <div class="row" style="margin-top:4px;">
+      <button id="btnConfirmSaveSet" class="btn btn-accent" style="flex:1;padding:9px;" data-i18n="confirmSaveSetBtn">保存纹理集预设</button>
+      <button id="btnCancelSaveSet" class="btn" style="padding:9px 18px;" data-i18n="cancel">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- HOTKEY SETTINGS MODAL -->
+<div id="hotkeysModal" class="modal-backdrop hidden">
+  <div class="modal modal-accent modal-wide">
+    <div class="row" style="justify-content:space-between;">
+      <h2 data-i18n="hkModalTitle">快捷键设置 · VTube Studio 内一键切换纹理</h2>
+      <span id="hkModalSummary" class="pill ok">0 已注册</span>
+    </div>
+    <div class="warn-block">
+      <div class="row" style="gap:14px;">
+        <label class="check"><input type="checkbox" id="chkHkGlobalMaster" checked><span data-i18n="hkGlobalMaster">启用 Windows 全局快捷键（在 VTS / 游戏 / OBS 窗口内按键即切）</span></label>
+        <label class="check"><input type="checkbox" id="chkHkVtsEventMaster" checked><span data-i18n="hkVtsEventMaster">启用 VTS 内部热键事件联动（HotkeyTriggeredEvent）</span></label>
+      </div>
+      <div class="row" style="gap:14px;margin-top:4px;">
+        <label class="check"><input type="checkbox" id="chkHkAutoReload" checked><span data-i18n="hkAutoReload">切换纹理后自动热重载 VTS</span></label>
+        <label class="check"><input type="checkbox" id="chkHkAllowFallback" checked><span data-i18n="hkAllowFallback">无 ReloadTextures 热键时允许重载模型回退</span></label>
+      </div>
+    </div>
+
+    <div class="muted" style="font-size:11.5px;" data-i18n="hkTableTip">
+      点击中间按钮后直接按下快捷键组合（支持 Ctrl/Alt/Shift + 任意键，或单键 F1–F12 / 小键盘；按 Esc 取消录制）。右侧可选绑定 VTS 内部热键。
+    </div>
+    <div id="hkTableBody" class="hk-table"></div>
+
+    <div class="muted" style="font-size:11.5px;line-height:1.5;">
+      💡 <span data-i18n="hkVtsTip">小提示：将桌面控制台窗口最小化到系统托盘后，全局快捷键会持续在后台生效。在 VTube Studio 模型热键中添加一个「重新加载纹理 (Reload Textures)」动作（无需绑按键），快捷键切换即可实现零闪烁无缝换色！</span>
+    </div>
+    <div class="row" style="margin-top:4px;">
+      <button id="btnSaveHotkeysModal" class="btn btn-accent" style="flex:1;padding:9px;" data-i18n="hkSaveApply">保存快捷键设置并立即生效</button>
+      <button id="btnCloseHotkeysModal" class="btn" style="padding:9px 18px;" data-i18n="close">关闭</button>
     </div>
   </div>
 </div>
@@ -611,23 +812,57 @@ function renderAll() {
   $('btnAddPartGroup').disabled = !unlocked;
   $('btnClearMeshes').disabled = !unlocked;
   $('btnCompareHold').disabled = !unlocked;
+  $('btnOpenHotkeys').disabled = !m.loaded;
+  $('btnManageHotkeys').disabled = !m.loaded;
+  $('btnCycleSet').disabled = !(unlocked && (state.textureSets || []).length > 0);
+
+  // Active Texture Set & Registered Hotkeys Pill
+  const activeId = state.activeTextureSetId || '';
+  const activePill = $('activeSetPill');
+  if (m.loaded && activeId) {
+    let activeLabel = '';
+    if (activeId === '__original__') activeLabel = (lang === 'en') ? 'Original' : '原始纹理';
+    else {
+      const found = (state.textureSets || []).find(x => x.id === activeId);
+      if (found) activeLabel = found.name;
+    }
+    if (activeLabel) {
+      activePill.classList.remove('hidden');
+      activePill.innerHTML = `<span class="dot"></span><span>${escapeHtml((lang === 'en' ? 'Active: ' : '当前纹理: ') + activeLabel)}</span>`;
+    } else {
+      activePill.classList.add('hidden');
+    }
+  } else {
+    activePill.classList.add('hidden');
+  }
+
+  const regCount = (state.hotkeyStatuses || []).filter(s => s.registered).length;
+  $('hkCountBadge').textContent = regCount > 0 ? ` (${regCount})` : '';
 
   const bBadge = $('backupBadge');
   if (!m.loaded) {
     bBadge.className = 'pill'; bBadge.textContent = '--';
     $('modelSummary').textContent = v.diagnostic || '尚未加载模型';
+    $('baseSourceHint').classList.add('hidden');
   } else {
     bBadge.className = m.hasOriginalBackup ? 'pill ok' : 'pill danger';
     bBadge.textContent = m.hasOriginalBackup ? '已备份原始纹理' : '尚未备份原图';
     const atlasText = m.atlases.map(a => `T${a.index}: ${a.relativePath} (${a.width}×${a.height})`).join('\n');
     $('modelSummary').innerHTML = `<b>${escapeHtml(m.name)}</b><br><span class="mono">${escapeHtml(atlasText).replace(/\n/g,'<br>')}</span>`;
+    const baseHint = $('baseSourceHint');
+    if (m.usingBackupAsBase) {
+      baseHint.classList.remove('hidden');
+      baseHint.innerHTML = `<span style="color:var(--ok);">✓ 编辑底图来自 piylive_texture_backup/ 原始贴图，反复保存多套纹理集不会叠色失真。</span>`;
+    } else {
+      baseHint.classList.add('hidden');
+    }
   }
 
   const hk = $('hotkeyHint');
   if (v.authenticated && v.modelLoaded) {
     hk.classList.remove('hidden');
     if (v.hasReloadTexturesHotkey) {
-      hk.innerHTML = `<span style="color:var(--ok);">✓ 已检测到 VTS「ReloadTextures」热键，保存将无缝热重载贴图。</span>`;
+      hk.innerHTML = `<span style="color:var(--ok);">✓ 已检测到 VTS「ReloadTextures」热键，保存及快捷键切换将无缝热重载贴图。</span>`;
     } else {
       hk.innerHTML = `<span style="color:var(--warn);">提示：在 VTS 模型热键中新增一个「重新加载纹理 (Reload Textures)」动作（无需绑按键），可零闪烁无缝热重载；否则将自动重载模型。</span>`;
     }
@@ -664,9 +899,11 @@ function renderAll() {
   });
   if (prevPg && pgSel.querySelector(`option[value="${prevPg}"]`)) pgSel.value = prevPg;
 
+  renderTextureSets();
   renderLayersList();
   renderActiveLayerControls();
   renderPresets();
+  renderCustomColorPresets();
   updateSaveButtonState();
 }
 
@@ -851,7 +1088,9 @@ function renderRamp() {
 function updateSaveButtonState() {
   const m = state?.model;
   const hasActive = (state?.layers || []).some(l => l.enabled && l.meshIds.length > 0 && l.opacity > 0.001);
-  $('btnOpenSaveModal').disabled = !(m?.loaded && m?.consentAccepted && hasActive);
+  const canSave = !!(m?.loaded && m?.consentAccepted && hasActive);
+  $('btnOpenSaveModal').disabled = !canSave;
+  $('btnOpenSaveSetModal').disabled = !canSave;
 }
 
 let highlightTimer = null;
@@ -1284,12 +1523,728 @@ function updateConsentBtn() {
 }
 ['ack1', 'ack2', 'ack3'].forEach(id => $(id).onchange = updateConsentBtn);
 $('btnConsentUnlock').onclick = async () => {
-  const r = await api('/api/consent/grant', { method: 'POST', body: '{}' });
+  const r = await api('/api/consent/grant', {
+    method: 'POST',
+    body: JSON.stringify({ rememberForModel: $('chkRememberConsent').checked })
+  });
   if (r.state) applyState(r.state);
   showToast('已确认须知并启用纹理集编辑（建议先备份原始纹理）', 'ok');
 };
 
-// Save Confirmation Modal
+// ---------- Custom Color Presets ----------
+function renderCustomColorPresets() {
+  const grid = $('customPresetsGrid');
+  const emptyEl = $('customPresetsEmpty');
+  const list = state?.customColorPresets || [];
+  grid.innerHTML = '';
+  emptyEl.classList.toggle('hidden', list.length > 0);
+  list.forEach(p => {
+    const wrap = document.createElement('div');
+    wrap.className = 'custom-preset-item';
+    const b = document.createElement('button');
+    b.className = 'preset-btn';
+    b.style.width = '100%';
+    b.title = p.hasBlendMode ? `${p.name}（含混合模式/明暗设置）` : p.name;
+    b.innerHTML = `<div class="preset-bar" style="background:${gradientCss(p.stops, p.reverse)}"></div><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>`;
+    b.onclick = () => {
+      const l = getActiveLayer();
+      if (!l) return;
+      l.stops = p.stops.map(s => ({ position: s.position, color: [...s.color] }));
+      if (p.hasBlendMode) {
+        l.blendMode = p.blendMode ?? 0;
+        l.reverse = !!p.reverse;
+        l.shadowLevel = p.shadowLevel ?? 0;
+        l.highlightLevel = p.highlightLevel ?? 1;
+      }
+      selectedStopIdx = 0;
+      renderLayersList(); renderActiveLayerControls(); scheduleLayersPush();
+      showToast(`已应用颜色预设「${p.name}」`, 'ok');
+    };
+    const del = document.createElement('button');
+    del.className = 'custom-preset-del';
+    del.textContent = '×';
+    del.title = '删除此颜色预设';
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`确定删除颜色预设「${p.name}」？`)) return;
+      const r = await api('/api/color-presets/delete', {
+        method: 'POST',
+        body: JSON.stringify({ id: p.id })
+      });
+      if (r.state) applyState(r.state);
+      if (!r.ok) showToast(r.error || '删除失败', 'err');
+      else showToast(`已删除颜色预设「${p.name}」`);
+    };
+    wrap.append(b, del);
+    grid.appendChild(wrap);
+  });
+}
+
+$('btnShowSaveColorPreset').onclick = () => {
+  const box = $('saveColorPresetBox');
+  box.classList.toggle('hidden');
+  if (!box.classList.contains('hidden')) {
+    const l = getActiveLayer();
+    $('colorPresetNameInput').value = l?.name || '';
+    $('colorPresetNameInput').focus();
+  }
+};
+$('btnCancelSaveColorPreset').onclick = () => $('saveColorPresetBox').classList.add('hidden');
+$('btnConfirmSaveColorPreset').onclick = async () => {
+  const l = getActiveLayer();
+  if (!l) return;
+  const name = $('colorPresetNameInput').value.trim();
+  if (!name) { showToast('请输入颜色预设名称', 'err'); $('colorPresetNameInput').focus(); return; }
+  const incBlend = $('chkPresetIncludeBlend').checked;
+  const r = await api('/api/color-presets/save', {
+    method: 'POST',
+    body: JSON.stringify({
+      name,
+      stops: l.stops,
+      hasBlendMode: incBlend,
+      blendMode: l.blendMode ?? 0,
+      reverse: !!l.reverse,
+      shadowLevel: l.shadowLevel ?? 0,
+      highlightLevel: l.highlightLevel ?? 1
+    })
+  });
+  if (r.state) applyState(r.state);
+  if (!r.ok) showToast(r.error || '保存颜色预设失败', 'err');
+  else {
+    $('saveColorPresetBox').classList.add('hidden');
+    showToast(`已保存自定义颜色预设「${name}」`, 'ok');
+  }
+};
+$('btnExportColorPresets').onclick = () => {
+  const list = state?.customColorPresets || [];
+  if (!list.length) { showToast('当前没有可导出的自定义颜色预设'); return; }
+  const blob = new Blob([JSON.stringify({ version: 1, presets: list }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'vts_color_presets.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('btnImportColorPresets').onclick = () => $('importColorFile').click();
+$('importColorFile').onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.presets) ? parsed.presets : []);
+    const r = await api('/api/color-presets/import', {
+      method: 'POST',
+      body: JSON.stringify({ presets: arr })
+    });
+    if (r.state) applyState(r.state);
+    if (!r.ok) showToast(r.error || '导入失败', 'err');
+    else showToast(`已导入 ${r.count} 个颜色预设`, 'ok');
+  } catch {
+    showToast('无法解析导入的 JSON 文件', 'err');
+  }
+};
+
+// ---------- Hotkey Recorder Utilities (matches C++ HotkeyUtils 1:1) ----------
+const MOD_ALT = 1, MOD_CTRL = 2, MOD_SHIFT = 4, MOD_WIN = 8;
+
+function webCodeToVk(code) {
+  if (!code) return 0;
+  if (/^Digit[0-9]$/.test(code)) return code.charCodeAt(5);
+  if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return 0x70 + parseInt(code.slice(1), 10) - 1;
+  if (/^Numpad[0-9]$/.test(code)) return 0x60 + parseInt(code.slice(6), 10);
+  const map = {
+    NumpadMultiply: 0x6A, NumpadAdd: 0x6B, NumpadSubtract: 0x6D, NumpadDecimal: 0x6E, NumpadDivide: 0x6F,
+    Space: 0x20, Backspace: 0x08, Tab: 0x09, Enter: 0x0D, Pause: 0x13,
+    Insert: 0x2D, Delete: 0x2E, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
+    ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28,
+    Semicolon: 0xBA, Equal: 0xBB, Comma: 0xBC, Minus: 0xBD, Period: 0xBE, Slash: 0xBF,
+    Backquote: 0xC0, BracketLeft: 0xDB, Backslash: 0xDC, BracketRight: 0xDD, Quote: 0xDE
+  };
+  return map[code] || 0;
+}
+function isFnOrNumVk(vk) {
+  return (vk >= 0x70 && vk <= 0x87) || (vk >= 0x60 && vk <= 0x6F);
+}
+function vkToName(vk) {
+  if (vk >= 0x30 && vk <= 0x39) return String.fromCharCode(vk);
+  if (vk >= 0x41 && vk <= 0x5A) return String.fromCharCode(vk);
+  if (vk >= 0x70 && vk <= 0x87) return 'F' + (vk - 0x70 + 1);
+  if (vk >= 0x60 && vk <= 0x69) return 'Num' + (vk - 0x60);
+  const names = {
+    0x6A: 'Num*', 0x6B: 'Num+', 0x6D: 'Num-', 0x6E: 'Num.', 0x6F: 'Num/',
+    0x20: 'Space', 0x08: 'Backspace', 0x09: 'Tab', 0x0D: 'Enter', 0x13: 'Pause',
+    0x2D: 'Insert', 0x2E: 'Delete', 0x24: 'Home', 0x23: 'End', 0x21: 'PageUp', 0x22: 'PageDown',
+    0x25: 'Left', 0x26: 'Up', 0x27: 'Right', 0x28: 'Down',
+    0xBA: ';', 0xBB: '=', 0xBC: ',', 0xBD: '-', 0xBE: '.', 0xBF: '/',
+    0xC0: '`', 0xDB: '[', 0xDC: '\\', 0xDD: ']', 0xDE: "'"
+  };
+  return names[vk] || (vk ? `VK_${vk}` : '');
+}
+function formatHotkey(mods, vk) {
+  if (!vk) return '';
+  let out = '';
+  if (mods & MOD_CTRL) out += 'Ctrl+';
+  if (mods & MOD_ALT) out += 'Alt+';
+  if (mods & MOD_SHIFT) out += 'Shift+';
+  if (mods & MOD_WIN) out += 'Win+';
+  return out + vkToName(vk);
+}
+function cloneHotkey(hk) {
+  return {
+    enabled: !!(hk && hk.enabled && hk.vkCode),
+    modifiers: hk?.modifiers || 0,
+    vkCode: hk?.vkCode || 0,
+    displayText: hk?.displayText || (hk?.vkCode ? formatHotkey(hk.modifiers || 0, hk.vkCode) : ''),
+    vtsHotkeyId: hk?.vtsHotkeyId || '',
+    vtsHotkeyName: hk?.vtsHotkeyName || ''
+  };
+}
+
+let activeRecorder = null;
+function stopRecordingHotkey() {
+  if (!activeRecorder) return;
+  activeRecorder.btn.classList.remove('recording');
+  activeRecorder.btn.textContent = activeRecorder.getLabel();
+  activeRecorder = null;
+}
+function startRecordingHotkey(btn, getLabel, onCapture) {
+  if (activeRecorder && activeRecorder.btn === btn) {
+    stopRecordingHotkey();
+    return;
+  }
+  stopRecordingHotkey();
+  btn.classList.add('recording');
+  btn.textContent = (lang === 'en') ? 'Press key combo (Esc cancel)...' : '请按组合键 (Esc 取消)...';
+  activeRecorder = { btn, getLabel, onCapture };
+}
+window.addEventListener('keydown', (e) => {
+  if (!activeRecorder) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.code === 'Escape') {
+    stopRecordingHotkey();
+    return;
+  }
+  if (['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight'].includes(e.code)) {
+    return;
+  }
+  const vk = webCodeToVk(e.code);
+  if (!vk) {
+    showToast('不支持该按键，请换其他键位', 'err');
+    return;
+  }
+  const mods = (e.altKey ? MOD_ALT : 0) | (e.ctrlKey ? MOD_CTRL : 0) | (e.shiftKey ? MOD_SHIFT : 0) | (e.metaKey ? MOD_WIN : 0);
+  if (mods === 0 && !isFnOrNumVk(vk)) {
+    showToast('字母/数字键请搭配 Ctrl / Alt / Shift 组合（功能键 F1-F12 或小键盘可单键绑定）', 'err');
+    return;
+  }
+  const rec = activeRecorder;
+  activeRecorder = null;
+  rec.btn.classList.remove('recording');
+  const captured = { enabled: true, modifiers: mods, vkCode: vk, displayText: formatHotkey(mods, vk) };
+  rec.onCapture(captured);
+  rec.btn.textContent = rec.getLabel();
+}, true);
+
+function getHotkeyStatus(targetKey) {
+  return (state?.hotkeyStatuses || []).find(s => s.targetKey === targetKey) || null;
+}
+function populateVtsHotkeySelect(sel, selectedId) {
+  sel.innerHTML = '';
+  const noneOpt = document.createElement('option');
+  noneOpt.value = '';
+  noneOpt.textContent = (lang === 'en') ? '(No VTS Hotkey Link)' : '（不绑定 VTS 内部热键）';
+  sel.appendChild(noneOpt);
+  const hks = state?.vts?.availableHotkeys || [];
+  let matched = false;
+  hks.forEach(hk => {
+    const opt = document.createElement('option');
+    opt.value = hk.hotkeyId;
+    opt.dataset.name = hk.name || hk.type || hk.hotkeyId;
+    opt.textContent = `${hk.name || '(未命名)'} [${hk.type}]`;
+    if (selectedId && hk.hotkeyId === selectedId) { opt.selected = true; matched = true; }
+    sel.appendChild(opt);
+  });
+  if (selectedId && !matched) {
+    const opt = document.createElement('option');
+    opt.value = selectedId;
+    opt.dataset.name = selectedId;
+    opt.textContent = `已绑定 (${selectedId.slice(0, 8)}...)`;
+    opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
+// ---------- Saved Texture Sets List & Actions ----------
+async function applyTextureSet(id) {
+  showToast('正在切换纹理集并热重载 VTube Studio...');
+  const r = await api('/api/texture-sets/apply', {
+    method: 'POST',
+    body: JSON.stringify({
+      id,
+      hotReloadVts: $('chkAutoHotReload').checked,
+      allowModelReloadFallback: $('chkAllowModelReload').checked
+    })
+  });
+  if (r.state) applyState(r.state);
+  if (!r.ok) {
+    showToast(r.error || '切换纹理集失败', 'err');
+  } else {
+    let suffix = '';
+    if (r.reloaded) suffix = r.reloadMethod === 'hotkey' ? ' · VTS 无缝热重载！' : ' · VTS 模型重载刷新！';
+    else if (r.reloadError) suffix = ` · (${r.reloadError})`;
+    showToast(`已切换至「${r.targetName}」${suffix}`, 'ok');
+  }
+}
+
+function renderTextureSets() {
+  const box = $('textureSetsList');
+  box.innerHTML = '';
+  const m = state?.model;
+  if (!m?.loaded) {
+    box.innerHTML = `<div class="muted">${lang === 'en' ? 'Load a model to save texture sets and configure VTS hotkeys.' : '加载模型后，可在此管理已保存的纹理集预设并绑定快捷键在 VTS 中一键切换。'}</div>`;
+    return;
+  }
+  const unlocked = !!(m.loaded && m.consentAccepted);
+  const activeId = state.activeTextureSetId || '';
+  const sets = state.textureSets || [];
+  const origHk = state.hotkeySettings?.restoreOriginalHotkey;
+
+  const makeRow = ({ id, name, subText, thumbUrl, isOriginal, hk }) => {
+    const row = document.createElement('div');
+    const isAct = activeId === id;
+    row.className = 'tset-item' + (isAct ? ' active' : '');
+
+    const thumb = document.createElement('div');
+    thumb.className = 'tset-thumb';
+    if (thumbUrl) {
+      thumb.innerHTML = `<img src="${thumbUrl}" alt="">`;
+    } else {
+      thumb.textContent = isOriginal ? '原图' : 'TEX';
+    }
+
+    const info = document.createElement('div');
+    info.className = 'tset-info';
+
+    const nm = document.createElement('div');
+    nm.className = 'tset-name';
+    nm.innerHTML = `${isAct ? '<span style="color:var(--ok);">▶</span>' : ''}<span>${escapeHtml(name)}</span>`;
+
+    const meta = document.createElement('div');
+    meta.className = 'tset-meta';
+    if (subText) meta.innerHTML += `<span>${escapeHtml(subText)}</span>`;
+    if (hk?.enabled && hk?.displayText) {
+      const st = getHotkeyStatus(id);
+      const cls = st ? (st.registered ? 'ok' : 'err') : '';
+      const tip = st?.error ? ` title="${escapeHtml(st.error)}"` : '';
+      meta.innerHTML += `<span class="kbd-badge ${cls}"${tip}>⌨ ${escapeHtml(hk.displayText)}</span>`;
+    }
+    if (hk?.vtsHotkeyId) {
+      meta.innerHTML += `<span class="kbd-badge vts">VTS: ${escapeHtml(hk.vtsHotkeyName || '联动')}</span>`;
+    }
+    info.append(nm, meta);
+
+    const acts = document.createElement('div');
+    acts.className = 'tset-actions';
+
+    const btnApp = document.createElement('button');
+    btnApp.className = 'btn btn-sm ' + (isAct ? '' : 'btn-accent');
+    btnApp.style.flex = '1';
+    btnApp.textContent = isAct
+      ? ((lang === 'en') ? 'Active ✓' : '当前生效 ✓')
+      : ((lang === 'en') ? 'Apply to VTS' : '应用到 VTS');
+    btnApp.disabled = !unlocked || (isOriginal && !m.hasOriginalBackup);
+    btnApp.onclick = () => applyTextureSet(id);
+    acts.appendChild(btnApp);
+
+    if (!isOriginal) {
+      const btnEdit = document.createElement('button');
+      btnEdit.className = 'btn btn-sm';
+      btnEdit.textContent = (lang === 'en') ? 'Load' : '载入编辑';
+      btnEdit.title = '载入此纹理集的图层配方到编辑器继续微调';
+      btnEdit.disabled = !unlocked;
+      btnEdit.onclick = async () => {
+        const r = await api('/api/texture-sets/load-editor', {
+          method: 'POST',
+          body: JSON.stringify({ id })
+        });
+        if (r.state) applyState(r.state);
+        if (!r.ok) showToast(r.error || '载入失败', 'err');
+        else showToast(`已载入「${name}」配方到编辑器`, 'ok');
+      };
+      const btnRen = document.createElement('button');
+      btnRen.className = 'btn btn-sm';
+      btnRen.textContent = '✎';
+      btnRen.title = '重命名';
+      btnRen.onclick = async () => {
+        const nextName = prompt('请输入新的纹理集名称：', name);
+        if (!nextName || !nextName.trim()) return;
+        const r = await api('/api/texture-sets/rename', {
+          method: 'POST',
+          body: JSON.stringify({ id, name: nextName.trim() })
+        });
+        if (r.state) applyState(r.state);
+        if (!r.ok) showToast(r.error || '重命名失败', 'err');
+        else showToast('已重命名纹理集', 'ok');
+      };
+      const btnDel = document.createElement('button');
+      btnDel.className = 'btn btn-sm';
+      btnDel.textContent = '×';
+      btnDel.title = '删除纹理集';
+      btnDel.onclick = async () => {
+        if (!confirm(`确定删除已保存的纹理集「${name}」？`)) return;
+        const r = await api('/api/texture-sets/delete', {
+          method: 'POST',
+          body: JSON.stringify({ id })
+        });
+        if (r.state) applyState(r.state);
+        if (!r.ok) showToast(r.error || '删除失败', 'err');
+        else showToast(`已删除纹理集「${name}」`);
+      };
+      acts.append(btnEdit, btnRen, btnDel);
+    } else {
+      const btnHk = document.createElement('button');
+      btnHk.className = 'btn btn-sm';
+      btnHk.textContent = (lang === 'en') ? '⌨ Hotkey' : '⌨ 快捷键';
+      btnHk.title = '设置快捷键';
+      btnHk.onclick = openHotkeysModal;
+      acts.appendChild(btnHk);
+    }
+
+    const top = document.createElement('div');
+    top.className = 'tset-top';
+    top.append(thumb, info);
+    row.append(top, acts);
+    return row;
+  };
+
+  // Built-in Original row
+  box.appendChild(makeRow({
+    id: '__original__',
+    name: (lang === 'en') ? 'Original Texture' : '原始纹理 (原图)',
+    subText: m.hasOriginalBackup ? (lang === 'en' ? 'Backup ready' : '已备份') : (lang === 'en' ? 'No backup yet' : '尚未备份'),
+    thumbUrl: '',
+    isOriginal: true,
+    hk: origHk
+  }));
+
+  sets.forEach(ts => {
+    const lCount = ts.layerCount || ts.layers?.length || 0;
+    box.appendChild(makeRow({
+      id: ts.id,
+      name: ts.name,
+      subText: (lang === 'en') ? `${lCount} layer${lCount === 1 ? '' : 's'}` : `${lCount} 图层`,
+      thumbUrl: ts.hasThumbnail ? `/api/texture-sets/thumb?id=${encodeURIComponent(ts.id)}&u=${encodeURIComponent(ts.updatedAt || '')}` : '',
+      isOriginal: false,
+      hk: ts.hotkey
+    }));
+  });
+
+  if (!sets.length) {
+    const tip = document.createElement('div');
+    tip.className = 'muted';
+    tip.style.fontSize = '11px';
+    tip.textContent = (lang === 'en')
+      ? 'Adjust layers, then click "Save as Texture Set Preset" on the right to save switchable looks.'
+      : '调色完成后，点击右侧「保存为纹理集预设」即可保存多套配色，并在 VTS 中用快捷键一键切换。';
+    box.appendChild(tip);
+  }
+}
+
+$('btnCycleSet').onclick = async () => {
+  const r = await api('/api/hotkeys/cycle', { method: 'POST', body: '{}' });
+  if (r.state) applyState(r.state);
+  if (!r.ok) showToast(r.error || '切换失败', 'err');
+  else showToast(`已循环切换至「${r.targetName}」`, 'ok');
+};
+
+// ---------- Save Texture Set Modal ----------
+let tsModalDraftHk = cloneHotkey(null);
+
+function updateTsModalHkBtn() {
+  const btn = $('btnTsRecordHk');
+  btn.textContent = (tsModalDraftHk.enabled && tsModalDraftHk.displayText)
+    ? `⌨ ${tsModalDraftHk.displayText}（点击重录）`
+    : ((lang === 'en') ? 'Click to record global hotkey (e.g. Ctrl+Alt+1)' : '点击录制全局快捷键（如 Ctrl+Alt+1）');
+}
+
+function openSaveTextureSetModal() {
+  stopRecordingHotkey();
+  const sel = $('tsTargetSelect');
+  sel.innerHTML = `<option value="__new__">${lang === 'en' ? '+ Save as New Texture Set' : '+ 新建独立纹理集预设'}</option>`;
+  (state?.textureSets || []).forEach(ts => {
+    const opt = document.createElement('option');
+    opt.value = ts.id;
+    opt.textContent = `${lang === 'en' ? 'Overwrite: ' : '覆盖更新: '}${ts.name}`;
+    sel.appendChild(opt);
+  });
+  // Default to active texture set if one is active, else new
+  const defaultIdx = (state?.textureSets || []).length + 1;
+  sel.value = '__new__';
+  $('tsNameInput').value = `配色方案 ${defaultIdx}`;
+  $('tsNoteInput').value = '';
+  tsModalDraftHk = cloneHotkey(null);
+  updateTsModalHkBtn();
+  populateVtsHotkeySelect($('tsVtsHotkeySelect'), '');
+  $('chkTsApplyNow').checked = true;
+  $('saveTextureSetModal').classList.remove('hidden');
+  setTimeout(() => $('tsNameInput').select(), 20);
+}
+
+$('tsTargetSelect').onchange = () => {
+  const val = $('tsTargetSelect').value;
+  if (val === '__new__') {
+    const defaultIdx = (state?.textureSets || []).length + 1;
+    $('tsNameInput').value = `配色方案 ${defaultIdx}`;
+    $('tsNoteInput').value = '';
+    tsModalDraftHk = cloneHotkey(null);
+    updateTsModalHkBtn();
+    populateVtsHotkeySelect($('tsVtsHotkeySelect'), '');
+  } else {
+    const ts = (state?.textureSets || []).find(x => x.id === val);
+    if (ts) {
+      $('tsNameInput').value = ts.name;
+      $('tsNoteInput').value = ts.note || '';
+      tsModalDraftHk = cloneHotkey(ts.hotkey);
+      updateTsModalHkBtn();
+      populateVtsHotkeySelect($('tsVtsHotkeySelect'), ts.hotkey?.vtsHotkeyId || '');
+    }
+  }
+};
+
+$('btnTsRecordHk').onclick = () => {
+  startRecordingHotkey(
+    $('btnTsRecordHk'),
+    () => (tsModalDraftHk.enabled && tsModalDraftHk.displayText) ? `⌨ ${tsModalDraftHk.displayText}（点击重录）` : '点击录制全局快捷键（如 Ctrl+Alt+1）',
+    (cap) => {
+      tsModalDraftHk.enabled = true;
+      tsModalDraftHk.modifiers = cap.modifiers;
+      tsModalDraftHk.vkCode = cap.vkCode;
+      tsModalDraftHk.displayText = cap.displayText;
+    }
+  );
+};
+$('btnTsClearHk').onclick = () => {
+  stopRecordingHotkey();
+  tsModalDraftHk.enabled = false;
+  tsModalDraftHk.modifiers = 0;
+  tsModalDraftHk.vkCode = 0;
+  tsModalDraftHk.displayText = '';
+  updateTsModalHkBtn();
+};
+
+$('btnOpenSaveSetModal').onclick = openSaveTextureSetModal;
+$('btnCancelSaveSet').onclick = () => {
+  stopRecordingHotkey();
+  $('saveTextureSetModal').classList.add('hidden');
+};
+$('btnConfirmSaveSet').onclick = async () => {
+  stopRecordingHotkey();
+  const name = $('tsNameInput').value.trim();
+  if (!name) { showToast('请输入纹理集名称', 'err'); $('tsNameInput').focus(); return; }
+  const targetVal = $('tsTargetSelect').value;
+  const vtsSel = $('tsVtsHotkeySelect');
+  const vtsOpt = vtsSel.options[vtsSel.selectedIndex];
+  const hkPayload = {
+    ...tsModalDraftHk,
+    vtsHotkeyId: vtsSel.value || '',
+    vtsHotkeyName: vtsSel.value ? (vtsOpt?.dataset?.name || vtsOpt?.textContent || '') : ''
+  };
+  $('saveTextureSetModal').classList.add('hidden');
+  showToast('正在渲染并保存全分辨率纹理集预设...');
+  clearTimeout(updateTimer);
+  await api('/api/layers/update', {
+    method: 'POST',
+    body: JSON.stringify({ layers: state.layers })
+  });
+  const r = await api('/api/texture-sets/save', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: targetVal === '__new__' ? '' : targetVal,
+      name,
+      note: $('tsNoteInput').value.trim(),
+      hotkey: hkPayload,
+      applyNow: $('chkTsApplyNow').checked,
+      autoBackup: $('chkAutoBackup').checked,
+      hotReloadVts: $('chkAutoHotReload').checked,
+      allowModelReloadFallback: $('chkAllowModelReload').checked
+    })
+  });
+  if (r.state) applyState(r.state);
+  if (!r.ok) {
+    showToast(r.error || '保存纹理集失败', 'err');
+  } else {
+    let suffix = '';
+    if ($('chkTsApplyNow').checked) {
+      if (r.reloaded) suffix = r.reloadMethod === 'hotkey' ? ' · VTS 已无缝热重载！' : ' · VTS 已重载模型！';
+      else if (r.reloadError) suffix = ` · (${r.reloadError})`;
+    }
+    showToast(`已保存纹理集预设「${name}」${suffix}`, 'ok');
+  }
+};
+
+// ---------- Hotkey Settings Modal ----------
+let hkDraft = null;
+
+function renderHotkeysModalTable() {
+  if (!hkDraft) return;
+  const body = $('hkTableBody');
+  body.innerHTML = '';
+
+  const rows = [
+    { key: '__original__', title: (lang === 'en') ? '[Built-in] Restore Original' : '[内置] 还原原始纹理 (原图)', sub: '恢复模型初始贴图', isActive: state.activeTextureSetId === '__original__', binding: hkDraft.restoreOriginalHotkey },
+    { key: '__cycle__', title: (lang === 'en') ? '[Built-in] Cycle Next Texture Set' : '[内置] 循环切换下一个纹理集', sub: '单键轮换 原图 → 各纹理集', isActive: false, binding: hkDraft.cycleNextHotkey },
+    ...(state.textureSets || []).map(ts => ({
+      key: ts.id,
+      title: ts.name,
+      sub: `${ts.layerCount || ts.layers?.length || 0} 图层`,
+      isActive: state.activeTextureSetId === ts.id,
+      binding: hkDraft.bindings[ts.id]
+    }))
+  ];
+
+  const regCount = (state.hotkeyStatuses || []).filter(s => s.registered).length;
+  $('hkModalSummary').textContent = (lang === 'en') ? `${regCount} Active` : `${regCount} 个全局快捷键已生效`;
+  $('hkModalSummary').className = 'pill ' + (regCount > 0 ? 'ok' : 'warn');
+
+  rows.forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'hk-row';
+
+    // Col 1: Name
+    const c1 = document.createElement('div');
+    c1.innerHTML = `<div style="font-weight:600;font-size:12.5px;">${item.isActive ? '<span style="color:var(--ok);">▶ </span>' : ''}${escapeHtml(item.title)}</div><div class="muted" style="font-size:11px;">${escapeHtml(item.sub)}</div>`;
+
+    // Col 2: Global Hotkey Recorder + live status
+    const c2 = document.createElement('div');
+    const recWrap = document.createElement('div');
+    recWrap.className = 'hk-recorder';
+
+    const getLabel = () => (item.binding.enabled && item.binding.displayText)
+      ? item.binding.displayText
+      : ((lang === 'en') ? 'Click to bind...' : '点击录制快捷键...');
+
+    const recBtn = document.createElement('button');
+    recBtn.type = 'button';
+    recBtn.className = 'hk-rec-btn';
+    recBtn.textContent = getLabel();
+    recBtn.onclick = () => {
+      startRecordingHotkey(recBtn, getLabel, (cap) => {
+        item.binding.enabled = true;
+        item.binding.modifiers = cap.modifiers;
+        item.binding.vkCode = cap.vkCode;
+        item.binding.displayText = cap.displayText;
+      });
+    };
+
+    const clrBtn = document.createElement('button');
+    clrBtn.type = 'button';
+    clrBtn.className = 'btn btn-sm';
+    clrBtn.textContent = '×';
+    clrBtn.title = '清除全局快捷键';
+    clrBtn.onclick = () => {
+      stopRecordingHotkey();
+      item.binding.enabled = false;
+      item.binding.modifiers = 0;
+      item.binding.vkCode = 0;
+      item.binding.displayText = '';
+      recBtn.textContent = getLabel();
+    };
+    recWrap.append(recBtn, clrBtn);
+
+    const st = getHotkeyStatus(item.key);
+    const stLine = document.createElement('div');
+    if (st && st.active && st.registered) {
+      stLine.className = 'hk-status-line ok';
+      stLine.textContent = '✓ 已在 Windows 注册生效';
+    } else if (st && st.active && st.error) {
+      stLine.className = 'hk-status-line err';
+      stLine.textContent = '! ' + st.error;
+    } else {
+      stLine.className = 'hk-status-line muted';
+      stLine.textContent = item.binding.enabled ? '待点击下方保存生效' : '未绑定全局按键';
+    }
+    c2.append(recWrap, stLine);
+
+    // Col 3: VTS Hotkey Link Dropdown
+    const c3 = document.createElement('div');
+    const vtsSel = document.createElement('select');
+    vtsSel.style.width = '100%';
+    populateVtsHotkeySelect(vtsSel, item.binding.vtsHotkeyId || '');
+    vtsSel.onchange = () => {
+      const opt = vtsSel.options[vtsSel.selectedIndex];
+      item.binding.vtsHotkeyId = vtsSel.value || '';
+      item.binding.vtsHotkeyName = vtsSel.value ? (opt?.dataset?.name || opt?.textContent || '') : '';
+    };
+    c3.appendChild(vtsSel);
+
+    row.append(c1, c2, c3);
+    body.appendChild(row);
+  });
+}
+
+function openHotkeysModal() {
+  if (!state?.model?.loaded) return;
+  stopRecordingHotkey();
+  const hs = state.hotkeySettings || {};
+  hkDraft = {
+    globalHotkeysEnabled: hs.globalHotkeysEnabled !== false,
+    vtsEventHotkeysEnabled: hs.vtsEventHotkeysEnabled !== false,
+    autoHotReloadVts: hs.autoHotReloadVts !== false,
+    allowModelReloadFallback: hs.allowModelReloadFallback !== false,
+    restoreOriginalHotkey: cloneHotkey(hs.restoreOriginalHotkey),
+    cycleNextHotkey: cloneHotkey(hs.cycleNextHotkey),
+    bindings: {}
+  };
+  (state.textureSets || []).forEach(ts => {
+    hkDraft.bindings[ts.id] = cloneHotkey(ts.hotkey);
+  });
+
+  $('chkHkGlobalMaster').checked = hkDraft.globalHotkeysEnabled;
+  $('chkHkVtsEventMaster').checked = hkDraft.vtsEventHotkeysEnabled;
+  $('chkHkAutoReload').checked = hkDraft.autoHotReloadVts;
+  $('chkHkAllowFallback').checked = hkDraft.allowModelReloadFallback;
+
+  renderHotkeysModalTable();
+  $('hotkeysModal').classList.remove('hidden');
+}
+
+$('btnOpenHotkeys').onclick = openHotkeysModal;
+$('btnManageHotkeys').onclick = openHotkeysModal;
+$('activeSetPill').onclick = openHotkeysModal;
+$('btnCloseHotkeysModal').onclick = () => {
+  stopRecordingHotkey();
+  $('hotkeysModal').classList.add('hidden');
+};
+$('btnSaveHotkeysModal').onclick = async () => {
+  stopRecordingHotkey();
+  if (!hkDraft) return;
+  hkDraft.globalHotkeysEnabled = $('chkHkGlobalMaster').checked;
+  hkDraft.vtsEventHotkeysEnabled = $('chkHkVtsEventMaster').checked;
+  hkDraft.autoHotReloadVts = $('chkHkAutoReload').checked;
+  hkDraft.allowModelReloadFallback = $('chkHkAllowFallback').checked;
+
+  const r = await api('/api/hotkeys/update', {
+    method: 'POST',
+    body: JSON.stringify(hkDraft)
+  });
+  if (r.state) applyState(r.state);
+  if (!r.ok) {
+    showToast(r.error || '保存快捷键设置失败', 'err');
+  } else {
+    renderHotkeysModalTable();
+    const errs = (state.hotkeyStatuses || []).filter(s => s.active && !s.registered && s.error);
+    if (errs.length) {
+      showToast(`已保存，但有 ${errs.length} 个快捷键注册冲突（请查看标红提示）`, 'err');
+    } else {
+      showToast('快捷键设置已保存并立即生效！现在可在 VTS 内直接按键切换纹理。', 'ok');
+    }
+  }
+};
+
+// Save Confirmation Modal (direct overwrite)
 $('btnOpenSaveModal').onclick = () => {
   const aff = state?.model?.affectedAtlases || [];
   const atlases = state?.model?.atlases || [];
@@ -1341,17 +2296,22 @@ $('btnConfirmSave').onclick = async () => {
   }
 };
 
-// Simple language switch for top labels
+// Simple language switch for UI labels
 const I18N_EN = {
   appTitle: 'VTS Texture Gradient Studio',
   connectVts: 'Connect VTS',
   syncModel: 'Sync Model',
   browseModel: 'Open .model3.json',
+  hotkeySettingsBtn: 'Hotkeys',
   modelBackup: 'Model & Backup',
   backupNow: 'Backup Originals',
   restoreNow: 'Restore Originals',
   openFolder: 'Open Folder',
   hotReloadOnly: 'Hot-Reload VTS',
+  savedSetsTitle: 'Saved Texture Sets (VTS Switch)',
+  cycleBtn: 'Cycle',
+  hkShortBtn: '⌨ Hotkeys',
+  savedSetsEmpty: 'Load a model to save adjusted texture sets and bind VTS hotkeys.',
   layersTitle: 'Gradient Map Layers',
   addLayer: '+ New Layer',
   targetMeshes: 'Target ArtMeshes',
@@ -1368,7 +2328,16 @@ const I18N_EN = {
   emptyTitle: 'Connect VTube Studio or open a Live2D model',
   emptyDesc: 'Enable VTube Studio API (port 8001), load a model, and click Connect VTS — or open a .model3.json file manually.',
   layerProps: 'Active Gradient Map Layer',
-  presetsLabel: 'Gradient Presets',
+  presetsLabel: 'Built-in Gradient Presets',
+  customPresetsLabel: 'My Color Presets',
+  saveColorPresetBtn: '+ Save Colors',
+  exportBtn: 'Export',
+  importBtn: 'Import',
+  presetIncludeBlend: 'Also save blend mode, reverse & levels',
+  confirmSave: 'Save Preset',
+  cancel: 'Cancel',
+  close: 'Close',
+  customPresetsEmpty: 'No custom color presets yet. Customize a ramp and click "+ Save Colors".',
   rampTip: 'Gradient Ramp (click bar to add stop, drag handles below)',
   delStop: 'Delete Stop',
   reverseGrad: 'Reverse Gradient',
@@ -1380,11 +2349,29 @@ const I18N_EN = {
   highLvl: 'Highlight Input',
   dilatePx: 'Edge Dilate (neighbor-safe)',
   featherPx: 'Edge Feather',
-  saveReloadTitle: 'Overwrite Save & Hot-Reload VTS',
+  saveReloadTitle: 'Save Texture Set & Hot-Reload VTS',
   autoBackupChk: 'Auto-backup originals to piylive_texture_backup/ before first overwrite',
   autoHotReloadChk: 'Automatically hot-reload textures in VTube Studio after saving',
   allowFallbackChk: 'Fallback to ModelLoadRequest if no ReloadTextures hotkey exists',
-  saveBtn: 'Overwrite Atlas PNG & Hot-Reload in VTS'
+  saveTextureSetBtn: 'Save as Texture Set Preset (Hotkey Switchable)',
+  saveBtn: 'Direct Overwrite Atlas PNG & Hot-Reload in VTS',
+  saveSetModalTitle: 'Save Adjusted Texture Set Preset',
+  saveSetModalDesc: 'Saves pre-rendered full-resolution PNGs and all layer recipes into piylive_texture_presets/ for instant hotkey switching inside VTube Studio.',
+  saveSetTargetMode: 'Save Mode',
+  saveSetNameLbl: 'Texture Set Name',
+  saveSetNoteLbl: 'Note (Optional)',
+  saveSetHkTitle: 'Hotkey Binding (Optional — also configurable in Hotkeys)',
+  vtsLinkLbl: 'Optional: Link to a VTube Studio Hotkey Event',
+  tsApplyNowChk: 'Immediately apply to model and hot-reload in VTube Studio',
+  confirmSaveSetBtn: 'Save Texture Set',
+  hkModalTitle: 'Hotkey Settings · One-Click Texture Switching in VTube Studio',
+  hkGlobalMaster: 'Enable Windows Global Hotkeys (works inside VTS / games / OBS)',
+  hkVtsEventMaster: 'Enable VTS Native Hotkey Event Sync (HotkeyTriggeredEvent)',
+  hkAutoReload: 'Auto hot-reload VTube Studio after switching textures',
+  hkAllowFallback: 'Fallback to ModelLoadRequest if no ReloadTextures hotkey exists',
+  hkTableTip: 'Click the center button and press your shortcut combo (Ctrl/Alt/Shift + key, or single F1–F12 / Numpad; Esc to cancel). Optionally link a VTS hotkey on the right.',
+  hkVtsTip: 'Tip: Minimize the Desktop Console to the system tray to keep global hotkeys running silently. Add a "Reload Textures" hotkey in VTube Studio for instant zero-flicker swaps!',
+  hkSaveApply: 'Save Hotkeys & Activate Now'
 };
 const I18N_ZH = {};
 document.querySelectorAll('[data-i18n]').forEach(el => I18N_ZH[el.dataset.i18n] = el.textContent);
@@ -1394,12 +2381,41 @@ $('btnLang').onclick = () => {
   document.querySelectorAll('[data-i18n]').forEach(el => {
     if (dict[el.dataset.i18n]) el.textContent = dict[el.dataset.i18n];
   });
+  if (state) renderAll();
 };
 
-// Initial load + periodic gentle VTS connection refresh if not connected yet
+// Initial load + gentle background sync (keeps active texture set & hotkey statuses synced with Desktop GUI / VTS hotkeys without disrupting active edits)
 fetchState();
-setInterval(() => {
-  if (!state || (!state.model?.loaded && !state.vts?.authenticated)) fetchState();
+setInterval(async () => {
+  if (!state || (!state.model?.loaded && !state.vts?.authenticated)) {
+    fetchState();
+    return;
+  }
+  if (draggingStopIdx >= 0 || draggingPan || activeRecorder) return;
+  try {
+    const r = await api('/api/state');
+    if (!r.ok || !r.state) return;
+    const ns = r.state;
+    const modelChanged = ns.model?.model3Path !== state.model?.model3Path;
+    if (modelChanged) {
+      applyState(ns);
+      return;
+    }
+    const externalChanged =
+      ns.activeTextureSetId !== state.activeTextureSetId ||
+      ns.vts?.authenticated !== state.vts?.authenticated ||
+      ns.vts?.modelID !== state.vts?.modelID ||
+      ns.model?.consentAccepted !== state.model?.consentAccepted ||
+      (ns.textureSets?.length || 0) !== (state.textureSets?.length || 0) ||
+      JSON.stringify(ns.hotkeyStatuses || []) !== JSON.stringify(state.hotkeyStatuses || []) ||
+      JSON.stringify(ns.hotkeySettings || {}) !== JSON.stringify(state.hotkeySettings || {});
+    if (externalChanged) {
+      const keepLayers = state.layers;
+      state = ns;
+      state.layers = keepLayers;
+      renderAll();
+    }
+  } catch {}
 }, 2500);
 </script>
 </body>

@@ -64,6 +64,36 @@ VtsWsClient::~VtsWsClient() {
     Disconnect();
 }
 
+void VtsWsClient::SetEventCallback(EventCallback cb) {
+    std::lock_guard<std::mutex> lk(eventMu_);
+    eventCallback_ = std::move(cb);
+}
+
+void VtsWsClient::EventDispatchLoop() {
+    for (;;) {
+        std::pair<std::string, Json> item;
+        EventCallback cb;
+        {
+            std::unique_lock<std::mutex> lk(eventMu_);
+            eventCv_.wait(lk, [&] { return stopEvents_ || !eventQueue_.empty(); });
+            if (stopEvents_ && eventQueue_.empty()) break;
+            item = std::move(eventQueue_.front());
+            eventQueue_.pop_front();
+            cb = eventCallback_;
+        }
+        if (item.first == "ModelConfigChangedEvent" || item.first == "ModelLoadedEvent") {
+            std::lock_guard<std::mutex> lk(stateMu_);
+            cachedReloadModelId_.clear();
+            cachedReloadHotkeyId_.clear();
+        }
+        if (cb) {
+            try {
+                cb(item.first, item.second);
+            } catch (...) {}
+        }
+    }
+}
+
 std::string VtsWsClient::GetHost() const {
     std::lock_guard<std::mutex> lk(stateMu_);
     return host_;
@@ -136,8 +166,19 @@ void VtsWsClient::Disconnect() {
     if (readerThread_.joinable()) {
         readerThread_.join();
     }
+    {
+        std::lock_guard<std::mutex> lk(eventMu_);
+        stopEvents_ = true;
+        eventQueue_.clear();
+    }
+    eventCv_.notify_all();
+    if (eventThread_.joinable()) {
+        eventThread_.join();
+    }
     FailAllPending("Disconnected from VTube Studio");
     std::lock_guard<std::mutex> lk(stateMu_);
+    cachedReloadModelId_.clear();
+    cachedReloadHotkeyId_.clear();
     statusText_ = "未连接 VTube Studio";
 }
 
@@ -214,6 +255,12 @@ bool VtsWsClient::ConnectAndAuthenticate(const std::string& host, int port,
     hWebSocket_ = hWs;
     stopReader_.store(false);
     connected_.store(true);
+    {
+        std::lock_guard<std::mutex> lk(eventMu_);
+        stopEvents_ = false;
+        eventQueue_.clear();
+    }
+    eventThread_ = std::thread(&VtsWsClient::EventDispatchLoop, this);
     readerThread_ = std::thread(&VtsWsClient::ReaderLoop, this);
 
     // Step 1: Try saved token first
@@ -282,7 +329,42 @@ bool VtsWsClient::ConnectAndAuthenticate(const std::string& host, int port,
         std::lock_guard<std::mutex> lk(stateMu_);
         statusText_ = "已连接并认证 VTube Studio (" + host_ + ":" + std::to_string(port_) + ")";
     }
+
+    // Best-effort subscribe to VTS events (HotkeyTriggeredEvent, ModelLoadedEvent, ModelConfigChangedEvent)
+    std::string subErr;
+    SubscribeToEvents(subErr);
     return true;
+}
+
+bool VtsWsClient::SubscribeToEvents(std::string& outError) {
+    outError.clear();
+    if (!authenticated_.load()) {
+        outError = "未认证连接到 VTube Studio";
+        return false;
+    }
+    bool allOk = true;
+    auto subOne = [&](const std::string& eventName, const Json& config) {
+        Json resp;
+        std::string err;
+        Json req = {
+            {"eventName", eventName},
+            {"subscribe", true},
+            {"config", config}
+        };
+        if (!SendRequest("EventSubscriptionRequest", req, resp, err, 5000)) {
+            allOk = false;
+            if (outError.empty()) outError = err;
+        } else if (resp.value("messageType", "") == "APIError") {
+            allOk = false;
+            if (outError.empty() && resp.contains("data")) {
+                outError = resp["data"].value("message", "EventSubscriptionRequest failed");
+            }
+        }
+    };
+    subOne("HotkeyTriggeredEvent", {{"ignoreHotkeysTriggeredByAPI", true}});
+    subOne("ModelLoadedEvent", Json::object());
+    subOne("ModelConfigChangedEvent", Json::object());
+    return allOk;
 }
 
 void VtsWsClient::ReaderLoop() {
@@ -322,6 +404,7 @@ void VtsWsClient::ReaderLoop() {
             try {
                 Json msg = Json::parse(messageBuf);
                 const std::string reqId = msg.value("requestID", "");
+                bool matchedPending = false;
                 if (!reqId.empty()) {
                     std::lock_guard<std::mutex> lk(pendingMu_);
                     auto it = pending_.find(reqId);
@@ -330,6 +413,20 @@ void VtsWsClient::ReaderLoop() {
                         it->second->done = true;
                         pending_.erase(it);
                         pendingCv_.notify_all();
+                        matchedPending = true;
+                    }
+                }
+                if (!matchedPending) {
+                    const std::string msgType = msg.value("messageType", "");
+                    if (msgType.size() >= 5 && msgType.ends_with("Event")) {
+                        Json data = msg.contains("data") ? msg["data"] : Json::object();
+                        {
+                            std::lock_guard<std::mutex> elk(eventMu_);
+                            if (!stopEvents_) {
+                                eventQueue_.emplace_back(msgType, std::move(data));
+                            }
+                        }
+                        eventCv_.notify_one();
                     }
                 }
             } catch (...) {}
@@ -432,7 +529,7 @@ bool VtsWsClient::QueryCurrentModel(VtsCurrentModelInfo& outInfo, std::string& o
         }
     }
 
-    // Best-effort hotkey inspection for ReloadTextures (enum 7 / "ReloadTextures")
+    // Best-effort hotkey inspection: collect all hotkeys and find ReloadTextures (enum 7 / "ReloadTextures")
     if (outInfo.modelLoaded) {
         Json hkResp;
         if (SendRequest("HotkeysInCurrentModelRequest", Json::object(), hkResp, ignoredErr, 5000)) {
@@ -440,17 +537,37 @@ bool VtsWsClient::QueryCurrentModel(VtsCurrentModelInfo& outInfo, std::string& o
                 hkResp["data"]["availableHotkeys"].is_array()) {
                 for (const auto& hk : hkResp["data"]["availableHotkeys"]) {
                     if (!hk.is_object()) continue;
-                    const std::string typeStr = hk.value("type", "");
-                    const int typeNum = hk.contains("type") && hk["type"].is_number_integer() ? hk["type"].get<int>() : -1;
-                    if (typeStr == "ReloadTextures" || typeNum == 7) {
+                    std::string typeStr;
+                    int typeNum = -1;
+                    if (hk.contains("type")) {
+                        if (hk["type"].is_string()) typeStr = hk["type"].get<std::string>();
+                        else if (hk["type"].is_number_integer()) {
+                            typeNum = hk["type"].get<int>();
+                            typeStr = std::to_string(typeNum);
+                        }
+                    }
+                    VtsHotkeyInfo item;
+                    item.hotkeyId = hk.value("hotkeyID", "");
+                    item.name = hk.value("name", "");
+                    item.type = typeStr;
+                    item.file = hk.value("file", "");
+                    if (!item.hotkeyId.empty()) {
+                        outInfo.availableHotkeys.push_back(item);
+                    }
+                    if (!outInfo.hasReloadTexturesHotkey && (typeStr == "ReloadTextures" || typeNum == 7)) {
                         outInfo.hasReloadTexturesHotkey = true;
-                        outInfo.reloadTexturesHotkeyId = hk.value("hotkeyID", "");
-                        outInfo.reloadTexturesHotkeyName = hk.value("name", "ReloadTextures");
-                        break;
+                        outInfo.reloadTexturesHotkeyId = item.hotkeyId;
+                        outInfo.reloadTexturesHotkeyName = item.name.empty() ? "ReloadTextures" : item.name;
                     }
                 }
             }
         }
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(stateMu_);
+        cachedReloadModelId_ = outInfo.modelID;
+        cachedReloadHotkeyId_ = outInfo.hasReloadTexturesHotkey ? outInfo.reloadTexturesHotkeyId : "";
     }
     return true;
 }
@@ -527,6 +644,25 @@ bool VtsWsClient::HotReloadTexturesInVts(const std::string& currentModelId,
     if (!authenticated_.load()) {
         outError = "未认证连接到 VTube Studio";
         return false;
+    }
+
+    // Fast path: immediately trigger cached ReloadTextures hotkey if known for current model!
+    std::string cachedHkId;
+    {
+        std::lock_guard<std::mutex> lk(stateMu_);
+        if (!cachedReloadHotkeyId_.empty() &&
+            (currentModelId.empty() || cachedReloadModelId_ == currentModelId)) {
+            cachedHkId = cachedReloadHotkeyId_;
+        }
+    }
+    if (!cachedHkId.empty()) {
+        Json trigResp;
+        std::string fastErr;
+        if (SendRequest("HotkeyTriggerRequest", {{"hotkeyID", cachedHkId}}, trigResp, fastErr, 5000) &&
+            trigResp.value("messageType", "") != "APIError") {
+            outMethodUsed = "hotkey";
+            return true;
+        }
     }
 
     // Re-check current model & hotkeys freshly

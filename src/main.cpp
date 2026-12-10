@@ -1,5 +1,5 @@
-#include "AtlasEngine.hpp"
-#include "VtsWsClient.hpp"
+#include "AppController.hpp"
+#include "DesktopGui.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -19,7 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -34,10 +34,12 @@ namespace {
 
 std::atomic<bool> gRunning{true};
 SOCKET gListenSock = INVALID_SOCKET;
+DesktopGui* gGui = nullptr;
 
 BOOL WINAPI ConsoleCtrlHandler(DWORD ctrlType) {
     if (ctrlType == CTRL_C_EVENT || ctrlType == CTRL_CLOSE_EVENT || ctrlType == CTRL_BREAK_EVENT) {
         gRunning.store(false);
+        if (gGui) gGui->RequestQuit();
         if (gListenSock != INVALID_SOCKET) {
             closesocket(gListenSock);
             gListenSock = INVALID_SOCKET;
@@ -72,6 +74,11 @@ fs::path GetExecutableDir() {
     return fs::path(buf).parent_path();
 }
 
+fs::path PathFromUtf8(const std::string& utf8) {
+    if (utf8.empty()) return {};
+    return fs::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
+
 std::string Utf8FromPath(const fs::path& p) {
     const auto u8 = p.u8string();
     return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
@@ -90,184 +97,6 @@ std::string OpenModel3FileDialog() {
         return WideToUtf8(fileBuf);
     }
     return {};
-}
-
-struct AppState {
-    std::mutex engineMu;
-    AtlasEngine engine;
-    VtsWsClient vts;
-    VtsCurrentModelInfo vtsModel;
-    std::string vtsDiagnostic;
-    std::string customModelsRoot;
-    std::string tokenFilePath;
-    fs::path webDir;
-};
-
-Json LayerToJson(const GradientMapLayer& l) {
-    Json stops = Json::array();
-    for (const auto& s : l.stops) {
-        stops.push_back({{"position", s.position}, {"color", {s.color[0], s.color[1], s.color[2]}}});
-    }
-    return {
-        {"id", l.id},
-        {"name", l.name},
-        {"enabled", l.enabled},
-        {"meshIds", l.meshIds},
-        {"stops", stops},
-        {"blendMode", static_cast<int>(l.blendMode)},
-        {"opacity", l.opacity},
-        {"reverse", l.reverse},
-        {"shadowLevel", l.shadowLevel},
-        {"highlightLevel", l.highlightLevel},
-        {"edgeDilatePx", l.edgeDilatePx},
-        {"edgeFeatherPx", l.edgeFeatherPx}
-    };
-}
-
-GradientMapLayer JsonToLayer(const Json& j, int fallbackIdx) {
-    GradientMapLayer l;
-    l.id = j.value("id", "gml_" + std::to_string(fallbackIdx + 1));
-    l.name = j.value("name", "渐变映射图层 " + std::to_string(fallbackIdx + 1));
-    l.enabled = j.value("enabled", true);
-    if (j.contains("meshIds") && j["meshIds"].is_array()) {
-        for (const auto& m : j["meshIds"]) {
-            if (m.is_string()) l.meshIds.push_back(m.get<std::string>());
-        }
-    }
-    if (j.contains("stops") && j["stops"].is_array()) {
-        for (const auto& s : j["stops"]) {
-            if (!s.is_object()) continue;
-            GradientStop st;
-            st.position = s.value("position", 0.0f);
-            if (s.contains("color") && s["color"].is_array() && s["color"].size() >= 3) {
-                st.color[0] = s["color"][0].get<float>();
-                st.color[1] = s["color"][1].get<float>();
-                st.color[2] = s["color"][2].get<float>();
-            }
-            l.stops.push_back(st);
-        }
-    }
-    if (l.stops.size() < 2) {
-        l.stops = {{0.0f, {0.1f, 0.1f, 0.1f}}, {1.0f, {0.95f, 0.95f, 0.95f}}};
-    }
-    l.blendMode = static_cast<GradientBlendMode>(std::clamp(j.value("blendMode", 0), 0, 6));
-    l.opacity = std::clamp(j.value("opacity", 1.0f), 0.0f, 1.0f);
-    l.reverse = j.value("reverse", false);
-    l.shadowLevel = std::clamp(j.value("shadowLevel", 0.0f), 0.0f, 0.95f);
-    l.highlightLevel = std::clamp(j.value("highlightLevel", 1.0f), 0.05f, 1.0f);
-    l.edgeDilatePx = std::clamp(j.value("edgeDilatePx", 2), 0, 8);
-    l.edgeFeatherPx = std::clamp(j.value("edgeFeatherPx", 0), 0, 8);
-    return l;
-}
-
-Json BuildFullStateJson(AppState& app) {
-    std::lock_guard<std::mutex> lk(app.engineMu);
-    Json atlases = Json::array();
-    for (const auto& a : app.engine.GetAtlases()) {
-        atlases.push_back({
-            {"index", a.index},
-            {"filePath", a.filePath},
-            {"relativePath", a.relativePath},
-            {"width", a.width},
-            {"height", a.height},
-            {"touchedByLayers", a.touchedByLayers}
-        });
-    }
-    Json meshes = Json::array();
-    for (const auto& m : app.engine.GetMeshes()) {
-        meshes.push_back({
-            {"id", m.artMeshId},
-            {"partId", m.partId},
-            {"partName", m.partName},
-            {"textureIndex", m.textureIndex}
-        });
-    }
-    Json parts = Json::array();
-    for (const auto& p : app.engine.GetPartGroups()) {
-        parts.push_back({
-            {"partId", p.partId},
-            {"partName", p.partName},
-            {"meshIds", p.meshIds}
-        });
-    }
-    Json layers = Json::array();
-    for (const auto& l : app.engine.GetLayers()) {
-        layers.push_back(LayerToJson(l));
-    }
-    Json presets = Json::array();
-    for (const auto& p : AtlasEngine::GetBuiltInPresets()) {
-        Json stops = Json::array();
-        for (const auto& s : p.stops) {
-            stops.push_back({{"position", s.position}, {"color", {s.color[0], s.color[1], s.color[2]}}});
-        }
-        presets.push_back({{"id", p.id}, {"nameZh", p.nameZh}, {"nameEn", p.nameEn}, {"stops", stops}});
-    }
-
-    return {
-        {"vts", {
-            {"connected", app.vts.IsConnected()},
-            {"authenticated", app.vts.IsAuthenticated()},
-            {"host", app.vts.GetHost()},
-            {"port", app.vts.GetPort()},
-            {"status", app.vts.GetStatusText()},
-            {"diagnostic", app.vtsDiagnostic},
-            {"modelLoaded", app.vtsModel.modelLoaded},
-            {"modelName", app.vtsModel.modelName},
-            {"modelID", app.vtsModel.modelID},
-            {"vtsModelName", app.vtsModel.vtsModelName},
-            {"live2DModelName", app.vtsModel.live2DModelName},
-            {"hasReloadTexturesHotkey", app.vtsModel.hasReloadTexturesHotkey},
-            {"reloadTexturesHotkeyName", app.vtsModel.reloadTexturesHotkeyName}
-        }},
-        {"model", {
-            {"loaded", app.engine.IsLoaded()},
-            {"name", app.engine.GetModelName()},
-            {"dir", app.engine.GetModelDir()},
-            {"model3Path", app.engine.GetModel3Path()},
-            {"consentAccepted", app.engine.HasConsent()},
-            {"hasOriginalBackup", app.engine.HasOriginalBackup()},
-            {"backupDir", app.engine.GetBackupDirectory()},
-            {"revision", app.engine.GetRevision()},
-            {"atlases", atlases},
-            {"affectedAtlases", app.engine.GetAffectedAtlasIndices()},
-            {"meshes", meshes},
-            {"partGroups", parts}
-        }},
-        {"layers", layers},
-        {"presets", presets}
-    };
-}
-
-bool SyncVtsModelAndLoad(AppState& app, std::string& outErr) {
-    outErr.clear();
-    VtsCurrentModelInfo info;
-    if (!app.vts.QueryCurrentModel(info, outErr)) {
-        std::lock_guard<std::mutex> lk(app.engineMu);
-        app.vtsDiagnostic = outErr;
-        return false;
-    }
-
-    std::string model3Path;
-    std::string diag;
-    const bool found = VtsWsClient::ResolveModel3PathOnDisk(info, app.customModelsRoot, model3Path, diag);
-
-    std::lock_guard<std::mutex> lk(app.engineMu);
-    app.vtsModel = info;
-    if (!info.modelLoaded) {
-        app.vtsDiagnostic = "VTube Studio 当前未加载模型，请先在 VTS 中加载一个 Live2D 模型。";
-        return true;
-    }
-    if (!found) {
-        app.vtsDiagnostic = diag;
-        return true;
-    }
-    std::string loadErr;
-    if (!app.engine.LoadModelFromModel3Json(model3Path, loadErr)) {
-        app.vtsDiagnostic = "定位到模型文件但加载失败: " + loadErr;
-        return false;
-    }
-    app.vtsDiagnostic.clear();
-    return true;
 }
 
 struct HttpRequest {
@@ -389,7 +218,7 @@ void SendJson(SOCKET sock, const Json& j, int status = 200) {
                      "application/json; charset=utf-8", s.data(), s.size());
 }
 
-void HandleClient(SOCKET sock, AppState* app) {
+void HandleClient(SOCKET sock, AppController* app) {
     DWORD timeoutMs = 150000;
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
@@ -406,7 +235,7 @@ void HandleClient(SOCKET sock, AppState* app) {
     };
 
     if (req.method == "GET" && (req.path == "/" || req.path == "/index.html")) {
-        const fs::path htmlPath = app->webDir / "index.html";
+        const fs::path htmlPath = PathFromUtf8(app->webDir) / "index.html";
         std::ifstream ifs(htmlPath, std::ios::binary);
         if (!ifs) {
             const std::string msg = "Missing web/index.html next to executable.";
@@ -416,7 +245,7 @@ void HandleClient(SOCKET sock, AppState* app) {
             SendHttpResponse(sock, 200, "OK", "text/html; charset=utf-8", html.data(), html.size());
         }
     } else if (req.method == "GET" && req.path == "/api/state") {
-        SendJson(sock, {{"ok", true}, {"state", BuildFullStateJson(*app)}});
+        SendJson(sock, {{"ok", true}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "GET" && req.path == "/api/atlas/image") {
         const int idx = req.query.count("index") ? std::atoi(req.query["index"].c_str()) : 0;
         const bool edited = !req.query.count("mode") || req.query["mode"] != "original";
@@ -478,26 +307,18 @@ void HandleClient(SOCKET sock, AppState* app) {
         const Json body = parseBody();
         const std::string host = body.value("host", "127.0.0.1");
         const int port = body.value("port", 8001);
-        std::string err;
-        if (!app->vts.ConnectAndAuthenticate(host, port, app->tokenFilePath, err)) {
-            SendJson(sock, {{"ok", false}, {"error", err}, {"state", BuildFullStateJson(*app)}});
-        } else {
-            std::string syncErr;
-            SyncVtsModelAndLoad(*app, syncErr);
-            SendJson(sock, {{"ok", true}, {"warning", syncErr}, {"state", BuildFullStateJson(*app)}});
-        }
+        std::string err, warn;
+        const bool ok = app->ConnectVts(host, port, err, warn);
+        if (ok && gGui) gGui->SyncHotkeysNow();
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"warning", warn}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/vts/disconnect") {
-        app->vts.Disconnect();
-        {
-            std::lock_guard<std::mutex> lk(app->engineMu);
-            app->vtsModel = {};
-            app->vtsDiagnostic.clear();
-        }
-        SendJson(sock, {{"ok", true}, {"state", BuildFullStateJson(*app)}});
+        app->DisconnectVts();
+        SendJson(sock, {{"ok", true}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/vts/sync-model") {
         std::string err;
-        const bool ok = SyncVtsModelAndLoad(*app, err);
-        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", BuildFullStateJson(*app)}});
+        const bool ok = app->SyncVtsModelAndLoad(err);
+        if (ok && gGui) gGui->SyncHotkeysNow();
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/vts/pick-meshes") {
         const Json body = parseBody();
         const std::string layerId = body.value("layerId", "");
@@ -524,7 +345,7 @@ void HandleClient(SOCKET sock, AppState* app) {
                 }
                 app->engine.SetLayers(std::move(layers));
             }
-            SendJson(sock, {{"ok", true}, {"meshIds", picked}, {"state", BuildFullStateJson(*app)}});
+            SendJson(sock, {{"ok", true}, {"meshIds", picked}, {"state", app->BuildFullStateJson()}});
         }
     } else if (req.method == "POST" && req.path == "/api/vts/highlight-mesh") {
         const Json body = parseBody();
@@ -543,31 +364,23 @@ void HandleClient(SOCKET sock, AppState* app) {
         }
         std::string methodUsed, err;
         const bool ok = app->vts.HotReloadTexturesInVts(modelId, allowFallback, methodUsed, err);
-        SendJson(sock, {{"ok", ok}, {"method", methodUsed}, {"error", err}, {"state", BuildFullStateJson(*app)}});
+        SendJson(sock, {{"ok", ok}, {"method", methodUsed}, {"error", err}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/model/load") {
         const Json body = parseBody();
         const std::string path = body.value("model3Path", "");
         std::string err;
-        bool ok = false;
-        {
-            std::lock_guard<std::mutex> lk(app->engineMu);
-            ok = app->engine.LoadModelFromModel3Json(path, err);
-            if (ok) app->vtsDiagnostic.clear();
-        }
-        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", BuildFullStateJson(*app)}});
+        const bool ok = app->LoadModelFile(path, err);
+        if (ok && gGui) gGui->SyncHotkeysNow();
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/model/browse") {
         const std::string chosen = OpenModel3FileDialog();
         if (chosen.empty()) {
             SendJson(sock, {{"ok", false}, {"cancelled", true}});
         } else {
             std::string err;
-            bool ok = false;
-            {
-                std::lock_guard<std::mutex> lk(app->engineMu);
-                ok = app->engine.LoadModelFromModel3Json(chosen, err);
-                if (ok) app->vtsDiagnostic.clear();
-            }
-            SendJson(sock, {{"ok", ok}, {"error", err}, {"state", BuildFullStateJson(*app)}});
+            const bool ok = app->LoadModelFile(chosen, err);
+            if (ok && gGui) gGui->SyncHotkeysNow();
+            SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
         }
     } else if (req.method == "POST" && req.path == "/api/model/open-folder") {
         std::string dir;
@@ -583,11 +396,10 @@ void HandleClient(SOCKET sock, AppState* app) {
             SendJson(sock, {{"ok", true}});
         }
     } else if (req.method == "POST" && req.path == "/api/consent/grant") {
-        {
-            std::lock_guard<std::mutex> lk(app->engineMu);
-            app->engine.GrantConsent();
-        }
-        SendJson(sock, {{"ok", true}, {"state", BuildFullStateJson(*app)}});
+        const Json body = parseBody();
+        const bool remember = body.value("rememberForModel", true);
+        app->GrantConsent(remember);
+        SendJson(sock, {{"ok", true}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/backup/create") {
         std::string err;
         bool ok = false;
@@ -595,24 +407,19 @@ void HandleClient(SOCKET sock, AppState* app) {
             std::lock_guard<std::mutex> lk(app->engineMu);
             ok = app->engine.CreateOriginalBackup(false, err);
         }
-        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", BuildFullStateJson(*app)}});
+        if (ok) app->AddLog("已备份原始纹理至模型目录 piylive_texture_backup/");
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/backup/restore") {
         const Json body = parseBody();
         const bool hotReload = body.value("hotReloadVts", true);
         const bool allowFallback = body.value("allowModelReloadFallback", true);
-        std::string err, modelId;
-        bool ok = false;
-        {
-            std::lock_guard<std::mutex> lk(app->engineMu);
-            ok = app->engine.RestoreOriginalBackup(err);
-            modelId = app->vtsModel.modelID;
-        }
-        std::string reloadMethod, reloadErr;
-        if (ok && hotReload && app->vts.IsAuthenticated()) {
-            app->vts.HotReloadTexturesInVts(modelId, allowFallback, reloadMethod, reloadErr);
-        }
+        std::string targetName, reloadMethod, reloadErr, err;
+        bool reloaded = false;
+        const bool ok = app->SwitchToTextureSet(
+            kTargetOriginal, "还原原图", hotReload, allowFallback,
+            targetName, reloaded, reloadMethod, reloadErr, err);
         SendJson(sock, {{"ok", ok}, {"error", err}, {"reloadMethod", reloadMethod},
-                        {"reloadError", reloadErr}, {"state", BuildFullStateJson(*app)}});
+                        {"reloadError", reloadErr}, {"state", app->BuildFullStateJson()}});
     } else if (req.method == "POST" && req.path == "/api/layers/update") {
         const Json body = parseBody();
         std::vector<GradientMapLayer> next;
@@ -642,11 +449,16 @@ void HandleClient(SOCKET sock, AppState* app) {
         std::string err, modelId;
         bool ok = false;
         {
+            std::lock_guard<std::mutex> swLk(app->switchMu);
             std::lock_guard<std::mutex> lk(app->engineMu);
             if (!app->engine.HasConsent()) {
                 err = "请先阅读并确认使用前风险、原画师授权及备份须知";
             } else {
                 ok = app->engine.SaveAffectedAtlases(autoBackup, savedFiles, err);
+                if (ok) {
+                    std::string actErr;
+                    app->presets.SetActiveTextureSetId("", actErr);
+                }
                 modelId = app->vtsModel.modelID;
             }
         }
@@ -655,6 +467,7 @@ void HandleClient(SOCKET sock, AppState* app) {
         if (ok && hotReload && app->vts.IsAuthenticated()) {
             reloaded = app->vts.HotReloadTexturesInVts(modelId, allowFallback, reloadMethod, reloadErr);
         }
+        if (ok) app->AddLog("已直接覆盖保存纹理集" + std::string(reloaded ? "并刷新 VTS" : ""));
         SendJson(sock, {
             {"ok", ok},
             {"error", err},
@@ -662,8 +475,224 @@ void HandleClient(SOCKET sock, AppState* app) {
             {"reloaded", reloaded},
             {"reloadMethod", reloadMethod},
             {"reloadError", reloadErr},
-            {"state", BuildFullStateJson(*app)}
+            {"state", app->BuildFullStateJson()}
         });
+
+    // ---------- Custom Color Presets ----------
+    } else if (req.method == "POST" && req.path == "/api/color-presets/save") {
+        const Json body = parseBody();
+        UserColorPreset incoming = JsonToUserColorPreset(body);
+        UserColorPreset saved;
+        std::string err;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            ok = app->presets.SaveColorPreset(std::move(incoming), saved, err);
+        }
+        if (ok) app->AddLog("已保存自定义颜色预设「" + saved.name + "」");
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"preset", UserColorPresetToJson(saved)},
+                        {"state", app->BuildFullStateJson()}});
+    } else if (req.method == "POST" && req.path == "/api/color-presets/delete") {
+        const Json body = parseBody();
+        const std::string id = body.value("id", "");
+        std::string err;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            ok = app->presets.DeleteColorPreset(id, err);
+        }
+        if (ok) app->AddLog("已删除自定义颜色预设");
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
+    } else if (req.method == "POST" && req.path == "/api/color-presets/import") {
+        const Json body = parseBody();
+        std::vector<UserColorPreset> list;
+        const Json& arr = (body.is_object() && body.contains("presets") && body["presets"].is_array())
+            ? body["presets"]
+            : body;
+        if (arr.is_array()) {
+            for (const auto& item : arr) {
+                list.push_back(JsonToUserColorPreset(item));
+            }
+        }
+        int count = 0;
+        std::string err;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            ok = app->presets.ImportColorPresets(list, count, err);
+        }
+        if (ok) app->AddLog("已导入 " + std::to_string(count) + " 个自定义颜色预设");
+        SendJson(sock, {{"ok", ok}, {"count", count}, {"error", err}, {"state", app->BuildFullStateJson()}});
+
+    // ---------- Saved Texture Sets ----------
+    } else if (req.method == "GET" && req.path == "/api/texture-sets/thumb") {
+        const std::string id = req.query.count("id") ? req.query["id"] : "";
+        std::string thumbPath;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            if (app->presets.FindTextureSet(id)) {
+                thumbPath = app->presets.GetTextureSetThumbPath(id);
+            }
+        }
+        if (thumbPath.empty()) {
+            const std::string nf = "Not Found";
+            SendHttpResponse(sock, 404, "Not Found", "text/plain", nf.data(), nf.size());
+        } else {
+            std::ifstream ifs(PathFromUtf8(thumbPath), std::ios::binary);
+            if (!ifs) {
+                const std::string nf = "Not Found";
+                SendHttpResponse(sock, 404, "Not Found", "text/plain", nf.data(), nf.size());
+            } else {
+                std::string bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+                SendHttpResponse(sock, 200, "OK", "image/png", bytes.data(), bytes.size());
+            }
+        }
+    } else if (req.method == "POST" && req.path == "/api/texture-sets/save") {
+        const Json body = parseBody();
+        const std::string existingId = body.value("id", "");
+        const std::string name = body.value("name", "");
+        const std::string note = body.value("note", "");
+        const bool updateHotkey = body.contains("hotkey") && body["hotkey"].is_object();
+        const HotkeyBinding hk = updateHotkey ? JsonToHotkeyBinding(body["hotkey"]) : HotkeyBinding{};
+        const bool applyNow = body.value("applyNow", true);
+        const bool autoBackup = body.value("autoBackup", true);
+        const bool hotReload = body.value("hotReloadVts", true);
+        const bool allowFallback = body.value("allowModelReloadFallback", true);
+
+        TextureSetEntry saved;
+        std::vector<std::string> appliedFiles;
+        bool reloaded = false;
+        std::string reloadMethod, reloadErr, err;
+        const bool ok = app->SaveCurrentAsTextureSet(
+            existingId, name, note, updateHotkey, hk, applyNow, autoBackup, hotReload, allowFallback,
+            saved, appliedFiles, reloaded, reloadMethod, reloadErr, err);
+        if (ok && updateHotkey && gGui) gGui->SyncHotkeysNow();
+        SendJson(sock, {
+            {"ok", ok},
+            {"error", err},
+            {"textureSet", TextureSetToJson(saved)},
+            {"appliedFiles", appliedFiles},
+            {"reloaded", reloaded},
+            {"reloadMethod", reloadMethod},
+            {"reloadError", reloadErr},
+            {"state", app->BuildFullStateJson()}
+        });
+    } else if (req.method == "POST" && req.path == "/api/texture-sets/apply") {
+        const Json body = parseBody();
+        const std::string id = body.value("id", "");
+        const bool hotReload = body.value("hotReloadVts", true);
+        const bool allowFallback = body.value("allowModelReloadFallback", true);
+
+        std::string targetName, reloadMethod, reloadErr, err;
+        bool reloaded = false;
+        const bool ok = app->SwitchToTextureSet(
+            id, "Web 面板切换", hotReload, allowFallback,
+            targetName, reloaded, reloadMethod, reloadErr, err);
+        SendJson(sock, {
+            {"ok", ok},
+            {"error", err},
+            {"targetName", targetName},
+            {"reloaded", reloaded},
+            {"reloadMethod", reloadMethod},
+            {"reloadError", reloadErr},
+            {"state", app->BuildFullStateJson()}
+        });
+    } else if (req.method == "POST" && req.path == "/api/texture-sets/load-editor") {
+        const Json body = parseBody();
+        const std::string id = body.value("id", "");
+        std::string err;
+        const bool ok = app->LoadTextureSetIntoEditor(id, err);
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
+    } else if (req.method == "POST" && req.path == "/api/texture-sets/rename") {
+        const Json body = parseBody();
+        const std::string id = body.value("id", "");
+        const std::string name = body.value("name", "");
+        const std::string note = body.value("note", "");
+        std::string err;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            ok = app->presets.RenameTextureSet(id, name, note, err);
+        }
+        if (ok) app->AddLog("已重命名纹理集为「" + name + "」");
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
+    } else if (req.method == "POST" && req.path == "/api/texture-sets/delete") {
+        const Json body = parseBody();
+        const std::string id = body.value("id", "");
+        std::string err;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            ok = app->presets.DeleteTextureSet(id, err);
+        }
+        if (ok) {
+            app->AddLog("已删除保存的纹理集");
+            if (gGui) gGui->SyncHotkeysNow();
+        }
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
+
+    // ---------- Hotkey Settings ----------
+    } else if (req.method == "POST" && req.path == "/api/hotkeys/update") {
+        const Json body = parseBody();
+        ModelHotkeySettings nextSettings;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            nextSettings = app->presets.GetHotkeySettings();
+        }
+        if (body.contains("globalHotkeysEnabled")) nextSettings.globalHotkeysEnabled = body["globalHotkeysEnabled"].get<bool>();
+        if (body.contains("vtsEventHotkeysEnabled")) nextSettings.vtsEventHotkeysEnabled = body["vtsEventHotkeysEnabled"].get<bool>();
+        if (body.contains("autoHotReloadVts")) nextSettings.autoHotReloadVts = body["autoHotReloadVts"].get<bool>();
+        if (body.contains("allowModelReloadFallback")) nextSettings.allowModelReloadFallback = body["allowModelReloadFallback"].get<bool>();
+        if (body.contains("restoreOriginalHotkey") && body["restoreOriginalHotkey"].is_object()) {
+            nextSettings.restoreOriginalHotkey = JsonToHotkeyBinding(body["restoreOriginalHotkey"]);
+        }
+        if (body.contains("cycleNextHotkey") && body["cycleNextHotkey"].is_object()) {
+            nextSettings.cycleNextHotkey = JsonToHotkeyBinding(body["cycleNextHotkey"]);
+        }
+
+        std::unordered_map<std::string, HotkeyBinding> setBindings;
+        if (body.contains("bindings") && body["bindings"].is_object()) {
+            for (auto it = body["bindings"].begin(); it != body["bindings"].end(); ++it) {
+                if (it.value().is_object()) {
+                    setBindings[it.key()] = JsonToHotkeyBinding(it.value());
+                }
+            }
+        }
+
+        std::string err;
+        const bool ok = app->UpdateHotkeySettingsFull(nextSettings, setBindings, err);
+        if (ok && gGui) gGui->SyncHotkeysNow();
+        if (ok) app->AddLog("已更新并同步快捷键设置");
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
+    } else if (req.method == "POST" && req.path == "/api/hotkeys/cycle") {
+        std::string nextId, targetName, reloadMethod, reloadErr, err;
+        bool reloaded = false;
+        const bool ok = app->CycleNextTextureSet(
+            "Web 循环切换", nextId, targetName, reloaded, reloadMethod, reloadErr, err);
+        SendJson(sock, {
+            {"ok", ok},
+            {"error", err},
+            {"targetId", nextId},
+            {"targetName", targetName},
+            {"reloaded", reloaded},
+            {"reloadMethod", reloadMethod},
+            {"reloadError", reloadErr},
+            {"state", app->BuildFullStateJson()}
+        });
+    } else if (req.method == "POST" && req.path == "/api/app/settings") {
+        const Json body = parseBody();
+        std::string err;
+        bool ok = true;
+        {
+            std::lock_guard<std::mutex> lk(app->engineMu);
+            StudioAppConfig cfg = app->presets.GetAppConfig();
+            if (body.contains("minimizeToTray")) cfg.minimizeToTray = body["minimizeToTray"].get<bool>();
+            if (body.contains("autoOpenBrowser")) cfg.autoOpenBrowser = body["autoOpenBrowser"].get<bool>();
+            app->presets.SetAppConfig(cfg);
+            ok = app->presets.SaveAppConfigFile(err);
+        }
+        app->NotifyStateChanged();
+        SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
     } else {
         const std::string nf = "Not Found";
         SendHttpResponse(sock, 404, "Not Found", "text/plain", nf.data(), nf.size());
@@ -675,48 +704,68 @@ void HandleClient(SOCKET sock, AppState* app) {
 } // namespace
 
 int main(int argc, char** argv) {
-    SetConsoleOutputCP(CP_UTF8);
-    SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
-
     int httpPort = 18088;
-    std::string vtsHost = "127.0.0.1";
-    int vtsPort = 8001;
-    bool openBrowser = true;
+    std::string cliVtsHost;
+    int cliVtsPort = 0;
+    int browserFlag = 0; // 0 = follow saved config, 1 = force open, -1 = force no-browser
+    bool noGui = false;
+    bool startMinimized = false;
     std::string initialModelPath;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--port" && i + 1 < argc) httpPort = std::atoi(argv[++i]);
-        else if (arg == "--vts-host" && i + 1 < argc) vtsHost = argv[++i];
-        else if (arg == "--vts-port" && i + 1 < argc) vtsPort = std::atoi(argv[++i]);
-        else if (arg == "--no-browser") openBrowser = false;
+        else if (arg == "--vts-host" && i + 1 < argc) cliVtsHost = argv[++i];
+        else if (arg == "--vts-port" && i + 1 < argc) cliVtsPort = std::atoi(argv[++i]);
+        else if (arg == "--open-browser") browserFlag = 1;
+        else if (arg == "--no-browser") browserFlag = -1;
+        else if (arg == "--no-gui") noGui = true;
+        else if (arg == "--minimized") startMinimized = true;
         else if (arg == "--model" && i + 1 < argc) initialModelPath = argv[++i];
+    }
+
+    if (noGui) {
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            std::freopen("CONOUT$", "w", stdout);
+            std::freopen("CONOUT$", "w", stderr);
+        }
+        SetConsoleOutputCP(CP_UTF8);
+        SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
     }
 
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-        std::fprintf(stderr, "[VtsTextureGradientStudio] WSAStartup failed.\n");
+        if (!noGui) MessageBoxW(nullptr, L"WSAStartup 初始化网络失败。", L"VTS Texture Gradient Studio", MB_OK | MB_ICONERROR);
         return 1;
     }
 
-    AppState app;
     const fs::path exeDir = GetExecutableDir();
-    app.webDir = exeDir / "web";
-    if (!fs::is_directory(app.webDir)) {
-        app.webDir = fs::current_path() / "web";
+    fs::path webDir = exeDir / "web";
+    if (!fs::is_directory(webDir)) {
+        webDir = fs::current_path() / "web";
     }
-    app.tokenFilePath = Utf8FromPath(exeDir / ".vts_auth_token.json");
+    const std::string uiUrl = "http://127.0.0.1:" + std::to_string(httpPort);
+
+    AppController app;
+    app.Init(Utf8FromPath(exeDir), Utf8FromPath(webDir), uiUrl);
+
+    std::string vtsHost = app.presets.GetAppConfig().vtsHost;
+    int vtsPort = app.presets.GetAppConfig().vtsPort;
+    if (!cliVtsHost.empty()) vtsHost = cliVtsHost;
+    if (cliVtsPort > 0 && cliVtsPort <= 65535) vtsPort = cliVtsPort;
+    const bool openBrowserOnStart = (browserFlag == 1) ||
+        (browserFlag == 0 && (noGui || app.presets.GetAppConfig().autoOpenBrowser));
 
     if (!initialModelPath.empty()) {
         std::string err;
-        if (!app.engine.LoadModelFromModel3Json(initialModelPath, err)) {
-            std::fprintf(stderr, "[VtsTextureGradientStudio] Warning: %s\n", err.c_str());
+        if (!app.LoadModelFile(initialModelPath, err)) {
+            app.AddLog("预加载模型失败: " + err);
         }
     }
 
     SOCKET srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (srv == INVALID_SOCKET) {
-        std::fprintf(stderr, "[VtsTextureGradientStudio] socket() failed.\n");
+        if (!noGui) MessageBoxW(nullptr, L"无法创建本地监听 Socket。", L"VTS Texture Gradient Studio", MB_OK | MB_ICONERROR);
         WSACleanup();
         return 1;
     }
@@ -730,50 +779,72 @@ int main(int argc, char** argv) {
 
     if (bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR ||
         listen(srv, SOMAXCONN) == SOCKET_ERROR) {
-        std::fprintf(stderr, "[VtsTextureGradientStudio] Cannot bind 127.0.0.1:%d\n", httpPort);
+        const std::string msg = "本地端口 127.0.0.1:" + std::to_string(httpPort) + " 已被占用（可能已在后台运行，请检查系统托盘）。";
+        if (noGui) std::fprintf(stderr, "[VtsTextureGradientStudio] %s\n", msg.c_str());
+        else MessageBoxW(nullptr, Utf8ToWide(msg).c_str(), L"VTS Texture Gradient Studio", MB_OK | MB_ICONWARNING);
         closesocket(srv);
         WSACleanup();
         return 1;
     }
     gListenSock = srv;
 
-    const std::string uiUrl = "http://127.0.0.1:" + std::to_string(httpPort);
-    std::printf("==============================================================\n");
-    std::printf("  VTS Texture Gradient Studio (VTube Studio Plugin)\n");
-    std::printf("  UI URL   : %s\n", uiUrl.c_str());
-    std::printf("  VTS API  : ws://%s:%d\n", vtsHost.c_str(), vtsPort);
-    std::printf("  Press Ctrl+C to stop.\n");
-    std::printf("==============================================================\n");
-    std::fflush(stdout);
+    // HTTP Server accept thread
+    std::thread serverThread([&app, srv]() {
+        while (gRunning.load()) {
+            SOCKET client = accept(srv, nullptr, nullptr);
+            if (client == INVALID_SOCKET) {
+                if (!gRunning.load()) break;
+                continue;
+            }
+            std::thread(HandleClient, client, &app).detach();
+        }
+    });
 
-    if (openBrowser) {
+    // Silent background VTS auto-connect
+    std::thread([&app, vtsHost, vtsPort]() {
+        std::string err, warn;
+        app.ConnectVts(vtsHost, vtsPort, err, warn);
+    }).detach();
+
+    if (openBrowserOnStart) {
         const std::wstring wUrl = Utf8ToWide(uiUrl);
         ShellExecuteW(nullptr, L"open", wUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 
-    // Attempt silent initial VTS connection in background so startup is instant
-    std::thread([&app, vtsHost, vtsPort]() {
-        std::string err;
-        if (app.vts.ConnectAndAuthenticate(vtsHost, vtsPort, app.tokenFilePath, err)) {
-            std::string syncErr;
-            SyncVtsModelAndLoad(app, syncErr);
+    if (noGui) {
+        std::printf("==============================================================\n");
+        std::printf("  VTS Texture Gradient Studio (Headless Mode)\n");
+        std::printf("  UI URL   : %s\n", uiUrl.c_str());
+        std::printf("  VTS API  : ws://%s:%d\n", vtsHost.c_str(), vtsPort);
+        std::printf("  Press Ctrl+C to stop.\n");
+        std::printf("==============================================================\n");
+        std::fflush(stdout);
+        while (gRunning.load()) {
+            Sleep(150);
         }
-    }).detach();
-
-    while (gRunning.load()) {
-        SOCKET client = accept(srv, nullptr, nullptr);
-        if (client == INVALID_SOCKET) {
-            if (!gRunning.load()) break;
-            continue;
+    } else {
+        DesktopGui gui(app, gRunning);
+        gGui = &gui;
+        app.SetCallbacks(
+            [&gui]() { gui.RequestRefreshUi(); },
+            [&gui]() { gui.RequestSyncHotkeys(); }
+        );
+        if (gui.Create(startMinimized)) {
+            gui.RunMessageLoop();
         }
-        std::thread(HandleClient, client, &app).detach();
+        app.SetCallbacks(nullptr, nullptr);
+        gGui = nullptr;
     }
 
-    app.vts.Disconnect();
+    gRunning.store(false);
     if (gListenSock != INVALID_SOCKET) {
         closesocket(gListenSock);
         gListenSock = INVALID_SOCKET;
     }
+    if (serverThread.joinable()) {
+        serverThread.join();
+    }
+    app.vts.Disconnect();
     WSACleanup();
     return 0;
 }

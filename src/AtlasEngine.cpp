@@ -120,6 +120,42 @@ bool WritePngAtomic(const fs::path& targetPath, int width, int height, const uin
     return true;
 }
 
+bool CopyFileAtomic(const fs::path& srcPath, const fs::path& dstPath, std::string& outError) {
+    std::error_code ec;
+    if (!fs::is_regular_file(srcPath, ec)) {
+        outError = "Source texture file not found: " + Utf8FromPath(srcPath);
+        return false;
+    }
+    if (dstPath.has_parent_path()) {
+        fs::create_directories(dstPath.parent_path(), ec);
+    }
+    fs::path tmpPath = dstPath;
+    tmpPath += ".vtsgrad_tmp";
+    fs::copy_file(srcPath, tmpPath, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        outError = "Failed copying temp texture (" + Utf8FromPath(srcPath) + "): " + ec.message();
+        return false;
+    }
+#ifdef _WIN32
+    if (!MoveFileExW(tmpPath.c_str(), dstPath.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        const DWORD code = GetLastError();
+        fs::remove(tmpPath, ec);
+        outError = "Cannot replace texture file (Win32 error " + std::to_string(code) + "): " + Utf8FromPath(dstPath);
+        return false;
+    }
+#else
+    fs::rename(tmpPath, dstPath, ec);
+    if (ec) {
+        std::error_code rmEc;
+        fs::remove(tmpPath, rmEc);
+        outError = "Cannot replace texture file: " + ec.message();
+        return false;
+    }
+#endif
+    return true;
+}
+
 struct AlignedFreeDeleter {
     void operator()(void* p) const {
 #ifdef _WIN32
@@ -354,6 +390,7 @@ void AtlasEngine::Unload() {
     modelDir_.clear();
     modelName_.clear();
     consentAccepted_ = false;
+    usingBackupAsBase_ = false;
     compositionDirty_ = true;
     atlases_.clear();
     atlasPixels_.clear();
@@ -479,19 +516,38 @@ bool AtlasEngine::LoadModelFromModel3Json(const std::string& model3JsonPath, std
         outError = "No FileReferences.Textures entries found in .model3.json";
         return false;
     }
+
+    // Prefer original backup as non-destructive editing base if a complete backup already exists.
+    const fs::path backupRoot = modelDir / "piylive_texture_backup";
+    bool allBackupsPresent = fs::is_directory(backupRoot, ec);
+    if (allBackupsPresent) {
+        for (const auto& tItem : refs["Textures"]) {
+            if (!tItem.is_string()) continue;
+            const std::string rel = tItem.get<std::string>();
+            const fs::path bPath = (backupRoot / PathFromUtf8(rel)).lexically_normal();
+            if (!fs::is_regular_file(bPath, ec)) {
+                allBackupsPresent = false;
+                break;
+            }
+        }
+    }
+
     int texIdx = 0;
     for (const auto& tItem : refs["Textures"]) {
         if (!tItem.is_string()) continue;
         const std::string rel = tItem.get<std::string>();
         const fs::path fullTexPath = (modelDir / PathFromUtf8(rel)).lexically_normal();
+        const fs::path loadPath = allBackupsPresent
+            ? (backupRoot / PathFromUtf8(rel)).lexically_normal()
+            : fullTexPath;
         std::vector<uint8_t> imgBytes;
-        if (!ReadFileBytes(fullTexPath, imgBytes, outError)) return false;
+        if (!ReadFileBytes(loadPath, imgBytes, outError)) return false;
         int w = 0, h = 0, ch = 0;
         std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> decoded(
             stbi_load_from_memory(imgBytes.data(), static_cast<int>(imgBytes.size()), &w, &h, &ch, STBI_rgb_alpha),
             &stbi_image_free);
         if (!decoded || w <= 0 || h <= 0) {
-            outError = "Failed to decode texture PNG: " + Utf8FromPath(fullTexPath);
+            outError = "Failed to decode texture PNG: " + Utf8FromPath(loadPath);
             return false;
         }
         AtlasInfo info;
@@ -603,6 +659,7 @@ bool AtlasEngine::LoadModelFromModel3Json(const std::string& model3JsonPath, std
     model3Path_ = normPath;
     modelDir_ = Utf8FromPath(modelDir);
     modelName_ = stemName;
+    usingBackupAsBase_ = allBackupsPresent;
     atlases_ = std::move(nextAtlases);
     atlasPixels_ = std::move(nextPixels);
     meshes_ = std::move(nextMeshes);
@@ -656,6 +713,7 @@ bool AtlasEngine::CreateOriginalBackup(bool overwriteExisting, std::string& outE
             return false;
         }
     }
+    usingBackupAsBase_ = true;
     return true;
 }
 
@@ -698,16 +756,15 @@ bool AtlasEngine::RestoreOriginalBackup(std::string& outError) {
         return false;
     }
     const fs::path root = PathFromUtf8(GetBackupDirectory());
-    std::error_code ec;
     for (const auto& a : atlases_) {
         const fs::path dst = PathFromUtf8(a.filePath);
         const fs::path rel = a.relativePath.empty() ? dst.filename() : PathFromUtf8(a.relativePath);
-        fs::copy_file(root / rel, dst, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            outError = "还原失败 (" + a.relativePath + "): " + ec.message();
+        if (!CopyFileAtomic(root / rel, dst, outError)) {
+            outError = "还原失败 (" + a.relativePath + "): " + outError;
             return false;
         }
     }
+    usingBackupAsBase_ = true;
     return ReloadDiskAtlases(outError);
 }
 
@@ -955,6 +1012,18 @@ bool AtlasEngine::EncodeAtlasPreviewPng(int atlasIndex, bool edited, int maxPrev
     return true;
 }
 
+bool AtlasEngine::EncodeComposedThumbnailPng(int maxSide, std::vector<uint8_t>& outPng, std::string& outError) {
+    outPng.clear();
+    outError.clear();
+    if (!IsLoaded()) {
+        outError = "当前未加载模型";
+        return false;
+    }
+    const auto affected = GetAffectedAtlasIndices();
+    const int atlasIdx = affected.empty() ? 0 : affected.front();
+    return EncodeAtlasPreviewPng(atlasIdx, true, maxSide > 0 ? maxSide : 256, outPng, outError);
+}
+
 bool AtlasEngine::SaveAffectedAtlases(bool autoBackupIfMissing,
                                       std::vector<std::string>& outSavedRelativePaths,
                                       std::string& outError) {
@@ -982,6 +1051,101 @@ bool AtlasEngine::SaveAffectedAtlases(bool autoBackupIfMissing,
             return false;
         }
         outSavedRelativePaths.push_back(info.relativePath.empty() ? info.filePath : info.relativePath);
+    }
+    return true;
+}
+
+bool AtlasEngine::SaveComposedAtlasesToDir(const std::string& targetRootDir,
+                                           std::vector<std::string>& outSavedRelativePaths,
+                                           std::string& outError) {
+    outSavedRelativePaths.clear();
+    outError.clear();
+    if (!IsLoaded()) {
+        outError = "当前未加载模型";
+        return false;
+    }
+    compositionDirty_ = true;
+    if (!EnsureComposed(outError)) return false;
+
+    const auto affected = GetAffectedAtlasIndices();
+    if (affected.empty()) {
+        outError = "当前没有启用的渐变映射图层或未选择目标 Mesh（如需原图可直接使用内置「原始纹理」）";
+        return false;
+    }
+
+    const fs::path root = PathFromUtf8(targetRootDir);
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    if (ec) {
+        outError = "无法创建纹理集目录: " + ec.message();
+        return false;
+    }
+
+    for (int idx : affected) {
+        const auto& info = atlases_[static_cast<std::size_t>(idx)];
+        const auto& buf = atlasPixels_[static_cast<std::size_t>(idx)];
+        const fs::path rel = info.relativePath.empty()
+            ? PathFromUtf8(info.filePath).filename()
+            : PathFromUtf8(info.relativePath);
+        const fs::path dst = (root / rel).lexically_normal();
+        if (dst.has_parent_path()) {
+            fs::create_directories(dst.parent_path(), ec);
+            if (ec) {
+                outError = "无法创建纹理集子目录: " + ec.message();
+                return false;
+            }
+        }
+        if (!WritePngAtomic(dst, buf.width, buf.height, buf.workingRgba.data(), outError)) {
+            return false;
+        }
+        outSavedRelativePaths.push_back(info.relativePath.empty() ? Utf8FromPath(rel) : info.relativePath);
+    }
+    return true;
+}
+
+bool AtlasEngine::ApplyAtlasFilesFromDir(const std::string& presetAtlasesDir,
+                                         bool restoreUntouchedFromBackup,
+                                         std::vector<std::string>& outAppliedRelativePaths,
+                                         std::string& outError) {
+    outAppliedRelativePaths.clear();
+    outError.clear();
+    if (!IsLoaded()) {
+        outError = "当前未加载模型";
+        return false;
+    }
+    // Always safeguard original unedited textures before swapping live files.
+    if (!HasOriginalBackup()) {
+        if (!CreateOriginalBackup(false, outError)) return false;
+    }
+
+    const fs::path presetRoot = PathFromUtf8(presetAtlasesDir);
+    const fs::path backupRoot = PathFromUtf8(GetBackupDirectory());
+    std::error_code ec;
+    int appliedFromPreset = 0;
+
+    for (const auto& info : atlases_) {
+        const fs::path dst = PathFromUtf8(info.filePath);
+        const fs::path rel = info.relativePath.empty() ? dst.filename() : PathFromUtf8(info.relativePath);
+        const fs::path presetSrc = (presetRoot / rel).lexically_normal();
+        if (fs::is_regular_file(presetSrc, ec)) {
+            if (!CopyFileAtomic(presetSrc, dst, outError)) {
+                return false;
+            }
+            outAppliedRelativePaths.push_back(info.relativePath.empty() ? Utf8FromPath(rel) : info.relativePath);
+            ++appliedFromPreset;
+        } else if (restoreUntouchedFromBackup) {
+            const fs::path backupSrc = (backupRoot / rel).lexically_normal();
+            if (fs::is_regular_file(backupSrc, ec)) {
+                if (!CopyFileAtomic(backupSrc, dst, outError)) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    if (appliedFromPreset == 0) {
+        outError = "该纹理集目录中未找到匹配的贴图 PNG 文件";
+        return false;
     }
     return true;
 }
