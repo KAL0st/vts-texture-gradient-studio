@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(VtsTextureGradientStudio VERSION 1.0.0 LANGUAGES C CXX)
+project(VtsTextureGradientStudio VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -7,7 +7,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
     add_compile_options(/utf-8 /MP /W3)
-    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+elseif(MINGW)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 endif()
 
 # Locate Live2D Cubism SDK for Native (Core) — proprietary SDK not committed to this repository.
@@ -49,11 +51,26 @@ set_target_properties(Live2DCubismCore PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES    "${CUBISM_CORE_DIR}/include"
 )
 
-add_executable(VtsTextureGradientStudio
+set(APP_SOURCES
     src/main.cpp
     src/AtlasEngine.cpp
     src/VtsWsClient.cpp
+    src/HotkeyUtils.cpp
+    src/PresetManager.cpp
+    src/AppController.cpp
+    src/DesktopGui.cpp
 )
+if(MSVC)
+    list(APPEND APP_SOURCES src/app.manifest)
+endif()
+
+add_executable(VtsTextureGradientStudio ${APP_SOURCES})
+
+if(MSVC)
+    target_link_options(VtsTextureGradientStudio PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+elseif(MINGW)
+    target_link_options(VtsTextureGradientStudio PRIVATE -mwindows)
+endif()
 
 target_include_directories(VtsTextureGradientStudio PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -67,7 +84,11 @@ target_link_libraries(VtsTextureGradientStudio PRIVATE
     ws2_32
     winhttp
     comdlg32
+    comctl32
     shell32
+    user32
+    gdi32
+    dwmapi
 )
 
 add_custom_command(TARGET VtsTextureGradientStudio POST_BUILD

@@ -4,13 +4,23 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace vts_grad {
+
+struct VtsHotkeyInfo {
+    std::string hotkeyId;
+    std::string name;
+    std::string type;
+    std::string file;
+};
 
 struct VtsCurrentModelInfo {
     bool modelLoaded = false;
@@ -22,12 +32,17 @@ struct VtsCurrentModelInfo {
     std::string reloadTexturesHotkeyId;
     std::string reloadTexturesHotkeyName;
     bool hasReloadTexturesHotkey = false;
+    std::vector<VtsHotkeyInfo> availableHotkeys;
 };
 
 class VtsWsClient {
 public:
+    using EventCallback = std::function<void(const std::string& messageType, const nlohmann::json& data)>;
+
     VtsWsClient() = default;
     ~VtsWsClient();
+
+    void SetEventCallback(EventCallback cb);
 
     bool ConnectAndAuthenticate(const std::string& host, int port,
                                 const std::string& tokenFilePath,
@@ -45,6 +60,8 @@ public:
                      nlohmann::json& outResponse,
                      std::string& outError,
                      int timeoutMs = 15000);
+
+    bool SubscribeToEvents(std::string& outError);
 
     bool QueryCurrentModel(VtsCurrentModelInfo& outInfo, std::string& outError);
 
@@ -76,6 +93,7 @@ private:
     };
 
     void ReaderLoop();
+    void EventDispatchLoop();
     void FailAllPending(const std::string& reason);
     std::string LoadSavedToken(const std::string& tokenFilePath) const;
     void SaveToken(const std::string& tokenFilePath, const std::string& token) const;
@@ -84,6 +102,8 @@ private:
     std::string host_ = "127.0.0.1";
     int port_ = 8001;
     std::string statusText_ = "未连接 VTube Studio";
+    std::string cachedReloadModelId_;
+    std::string cachedReloadHotkeyId_;
 
     void* hSession_ = nullptr;
     void* hConnect_ = nullptr;
@@ -93,6 +113,13 @@ private:
     std::atomic<bool> stopReader_{false};
     std::atomic<uint64_t> reqSeq_{1};
     std::thread readerThread_;
+
+    std::mutex eventMu_;
+    std::condition_variable eventCv_;
+    bool stopEvents_ = false;
+    std::deque<std::pair<std::string, nlohmann::json>> eventQueue_;
+    EventCallback eventCallback_;
+    std::thread eventThread_;
 
     std::mutex sendMu_;
     std::mutex pendingMu_;
