@@ -9,7 +9,7 @@
 **English** | [简体中文](README.md)
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-4A7787?style=flat-square)](#quick-start-windows-release)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-58856F?style=flat-square)](https://github.com/KAL0st/vts-texture-gradient-studio/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/Release-v1.1.0-58856F?style=flat-square)](https://github.com/KAL0st/vts-texture-gradient-studio/releases/tag/v1.1.0)
 [![License](https://img.shields.io/badge/License-MIT-776996?style=flat-square)](LICENSE)
 [![VTS API](https://img.shields.io/badge/VTube%20Studio%20API-v1.0-BC8341?style=flat-square)](https://github.com/DenchiSoft/VTubeStudio)
 
