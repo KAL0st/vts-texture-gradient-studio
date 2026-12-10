@@ -72,6 +72,32 @@ elseif(MINGW)
     target_link_options(VtsTextureGradientStudio PRIVATE -mwindows)
 endif()
 
+# Locate optional Microsoft Edge WebView2 SDK (enables unified embedded WebUI desktop window).
+# If omitted, falls back cleanly to classic Win32 desktop console + system browser.
+set(WEBVIEW2_SDK_DIR "" CACHE PATH "Path to WebView2 SDK directory containing include/WebView2.h")
+if(NOT WEBVIEW2_SDK_DIR AND DEFINED ENV{WEBVIEW2_SDK_DIR})
+    set(WEBVIEW2_SDK_DIR "$ENV{WEBVIEW2_SDK_DIR}")
+endif()
+if(NOT WEBVIEW2_SDK_DIR)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/include/WebView2.h")
+        set(WEBVIEW2_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/build/native/include/WebView2.h")
+        set(WEBVIEW2_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/build/native")
+    endif()
+endif()
+
+set(HAS_WEBVIEW2 FALSE)
+set(WEBVIEW2_LOADER_DLL "")
+if(WEBVIEW2_SDK_DIR AND EXISTS "${WEBVIEW2_SDK_DIR}/include/WebView2.h")
+    set(HAS_WEBVIEW2 TRUE)
+    if(EXISTS "${WEBVIEW2_SDK_DIR}/x64/WebView2Loader.dll")
+        set(WEBVIEW2_LOADER_DLL "${WEBVIEW2_SDK_DIR}/x64/WebView2Loader.dll")
+    endif()
+    message(STATUS "WebView2 SDK found: ${WEBVIEW2_SDK_DIR} (Unified desktop WebView2 mode enabled)")
+else()
+    message(STATUS "WebView2 SDK not found; building with classic Win32 console fallback.")
+endif()
+
 target_include_directories(VtsTextureGradientStudio PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
@@ -89,10 +115,24 @@ target_link_libraries(VtsTextureGradientStudio PRIVATE
     user32
     gdi32
     dwmapi
+    ole32
 )
+
+if(HAS_WEBVIEW2)
+    target_compile_definitions(VtsTextureGradientStudio PRIVATE VTS_GRAD_HAS_WEBVIEW2=1)
+    target_include_directories(VtsTextureGradientStudio PRIVATE "${WEBVIEW2_SDK_DIR}/include")
+endif()
 
 add_custom_command(TARGET VtsTextureGradientStudio POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/web"
         "$<TARGET_FILE_DIR:VtsTextureGradientStudio>/web"
 )
+
+if(HAS_WEBVIEW2 AND WEBVIEW2_LOADER_DLL)
+    add_custom_command(TARGET VtsTextureGradientStudio POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${WEBVIEW2_LOADER_DLL}"
+            "$<TARGET_FILE_DIR:VtsTextureGradientStudio>/WebView2Loader.dll"
+    )
+endif()

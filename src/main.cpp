@@ -84,10 +84,11 @@ std::string Utf8FromPath(const fs::path& p) {
     return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 }
 
-std::string OpenModel3FileDialog() {
+std::string OpenModel3FileDialog(HWND owner = nullptr) {
     wchar_t fileBuf[4096]{};
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
     ofn.lpstrFilter = L"Live2D Model (*.model3.json)\0*.model3.json\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = static_cast<DWORD>(std::size(fileBuf));
@@ -693,6 +694,21 @@ void HandleClient(SOCKET sock, AppController* app) {
         }
         app->NotifyStateChanged();
         SendJson(sock, {{"ok", ok}, {"error", err}, {"state", app->BuildFullStateJson()}});
+    } else if (req.method == "POST" && req.path == "/api/app/open_browser") {
+        if (gGui) {
+            gGui->OpenWebEditorInBrowser();
+        } else {
+            const std::wstring wUrl = Utf8ToWide(app->uiUrl);
+            if (!wUrl.empty()) {
+                ShellExecuteW(nullptr, L"open", wUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+        }
+        SendJson(sock, {{"ok", true}});
+    } else if (req.method == "POST" && req.path == "/api/app/minimize_to_tray") {
+        if (gGui) {
+            gGui->RequestHideToTray();
+        }
+        SendJson(sock, {{"ok", gGui != nullptr}});
     } else {
         const std::string nf = "Not Found";
         SendHttpResponse(sock, 404, "Not Found", "text/plain", nf.data(), nf.size());
@@ -709,6 +725,8 @@ int main(int argc, char** argv) {
     int cliVtsPort = 0;
     int browserFlag = 0; // 0 = follow saved config, 1 = force open, -1 = force no-browser
     bool noGui = false;
+    bool classicGui = false;
+    bool allowDevTools = false;
     bool startMinimized = false;
     std::string initialModelPath;
 
@@ -720,6 +738,8 @@ int main(int argc, char** argv) {
         else if (arg == "--open-browser") browserFlag = 1;
         else if (arg == "--no-browser") browserFlag = -1;
         else if (arg == "--no-gui") noGui = true;
+        else if (arg == "--classic-gui") classicGui = true;
+        else if (arg == "--devtools") allowDevTools = true;
         else if (arg == "--minimized") startMinimized = true;
         else if (arg == "--model" && i + 1 < argc) initialModelPath = argv[++i];
     }
@@ -806,12 +826,11 @@ int main(int argc, char** argv) {
         app.ConnectVts(vtsHost, vtsPort, err, warn);
     }).detach();
 
-    if (openBrowserOnStart) {
-        const std::wstring wUrl = Utf8ToWide(uiUrl);
-        ShellExecuteW(nullptr, L"open", wUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    }
-
     if (noGui) {
+        if (openBrowserOnStart) {
+            const std::wstring wUrl = Utf8ToWide(uiUrl);
+            ShellExecuteW(nullptr, L"open", wUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
         std::printf("==============================================================\n");
         std::printf("  VTS Texture Gradient Studio (Headless Mode)\n");
         std::printf("  UI URL   : %s\n", uiUrl.c_str());
@@ -829,7 +848,13 @@ int main(int argc, char** argv) {
             [&gui]() { gui.RequestRefreshUi(); },
             [&gui]() { gui.RequestSyncHotkeys(); }
         );
-        if (gui.Create(startMinimized)) {
+        if (gui.Create(startMinimized, classicGui, allowDevTools)) {
+            // In unified WebView2 desktop mode, only open external browser when explicitly requested.
+            const bool shouldOpenExternal = (browserFlag == 1) ||
+                (!gui.IsWebViewMode() && openBrowserOnStart);
+            if (shouldOpenExternal) {
+                gui.OpenWebEditorInBrowser();
+            }
             gui.RunMessageLoop();
         }
         app.SetCallbacks(nullptr, nullptr);

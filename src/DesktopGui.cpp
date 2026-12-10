@@ -5,10 +5,17 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <dwmapi.h>
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+#include <objbase.h>
+#include <shlobj.h>
+#include <WebView2.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <functional>
 #include <sstream>
 #include <thread>
 
@@ -19,6 +26,100 @@ constexpr UINT WM_APP_REFRESH_UI   = WM_APP + 101;
 constexpr UINT WM_APP_SYNC_HOTKEYS = WM_APP + 102;
 constexpr UINT WM_APP_TRAY         = WM_APP + 103;
 constexpr UINT WM_APP_QUIT_NOW     = WM_APP + 104;
+constexpr UINT WM_APP_HIDE_TRAY    = WM_APP + 105;
+
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+using CreateWebView2EnvFn = HRESULT(STDAPICALLTYPE*)(
+    PCWSTR browserExecutableFolder,
+    PCWSTR userDataFolder,
+    ICoreWebView2EnvironmentOptions* environmentOptions,
+    ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler* environmentCreatedHandler);
+
+class EnvCompletedHandler final : public ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler {
+public:
+    using Callback = std::function<HRESULT(HRESULT, ICoreWebView2Environment*)>;
+    explicit EnvCompletedHandler(Callback cb) : cb_(std::move(cb)) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler) {
+            *ppv = static_cast<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = --ref_;
+        if (n == 0) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode, ICoreWebView2Environment* createdEnvironment) override {
+        return cb_ ? cb_(errorCode, createdEnvironment) : S_OK;
+    }
+
+private:
+    std::atomic<ULONG> ref_{1};
+    Callback cb_;
+};
+
+class ControllerCompletedHandler final : public ICoreWebView2CreateCoreWebView2ControllerCompletedHandler {
+public:
+    using Callback = std::function<HRESULT(HRESULT, ICoreWebView2Controller*)>;
+    explicit ControllerCompletedHandler(Callback cb) : cb_(std::move(cb)) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == IID_IUnknown || riid == IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) {
+            *ppv = static_cast<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = --ref_;
+        if (n == 0) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode, ICoreWebView2Controller* createdController) override {
+        return cb_ ? cb_(errorCode, createdController) : S_OK;
+    }
+
+private:
+    std::atomic<ULONG> ref_{1};
+    Callback cb_;
+};
+
+std::wstring GetExeDirW() {
+    wchar_t buf[MAX_PATH * 4]{};
+    const DWORD len = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
+    if (len == 0) return {};
+    return std::filesystem::path(buf).parent_path().wstring();
+}
+
+std::wstring GetWebView2UserDataFolder() {
+    wchar_t localAppData[MAX_PATH]{};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, localAppData))) {
+        std::filesystem::path dir = std::filesystem::path(localAppData) / L"VtsTextureGradientStudio" / L"WebView2";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (!ec) return dir.wstring();
+    }
+    wchar_t tmpDir[MAX_PATH]{};
+    if (GetTempPathW(static_cast<DWORD>(std::size(tmpDir)), tmpDir) > 0) {
+        std::filesystem::path dir = std::filesystem::path(tmpDir) / L"VtsTextureGradientStudio" / L"WebView2";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        return dir.wstring();
+    }
+    return {};
+}
+#endif
 
 enum ControlIds : int {
     IDC_BTN_OPEN_WEB     = 2001,
@@ -218,12 +319,228 @@ DesktopGui::DesktopGui(AppController& app, std::atomic<bool>& runningFlag)
     : app_(app), running_(runningFlag) {}
 
 DesktopGui::~DesktopGui() {
+    if (aliveToken_) aliveToken_->store(false);
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+    ShutdownWebView2();
+    if (webviewLoaderMod_) {
+        FreeLibrary(webviewLoaderMod_);
+        webviewLoaderMod_ = nullptr;
+        createWebView2EnvProc_ = nullptr;
+    }
+#endif
     RemoveTrayIcon();
+    if (darkBgBrush_) DeleteObject(darkBgBrush_);
     if (fontUi_) DeleteObject(fontUi_);
     if (fontBold_) DeleteObject(fontBold_);
     if (fontMono_) DeleteObject(fontMono_);
     if (hIcon_) DestroyIcon(hIcon_);
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+    if (comInitialized_) {
+        CoUninitialize();
+        comInitialized_ = false;
+    }
+#endif
 }
+
+void DesktopGui::ApplyDarkTitleBar(bool enabled) {
+    if (!hwnd_) return;
+    const BOOL val = enabled ? TRUE : FALSE;
+    // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 20H1+/Win11), 19 = earlier Win10 builds
+    if (FAILED(DwmSetWindowAttribute(hwnd_, 20, &val, sizeof(val)))) {
+        DwmSetWindowAttribute(hwnd_, 19, &val, sizeof(val));
+    }
+}
+
+void DesktopGui::ShowFromTray() {
+    if (!hwnd_) return;
+    ShowWindow(hwnd_, SW_SHOW);
+    ShowWindow(hwnd_, SW_RESTORE);
+    SetForegroundWindow(hwnd_);
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+    if (webviewController_) {
+        webviewController_->put_IsVisible(TRUE);
+        UpdateWebViewBounds();
+        webviewController_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    }
+#endif
+}
+
+void DesktopGui::HideToTray() {
+    if (!hwnd_) return;
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+    if (webviewController_) {
+        webviewController_->put_IsVisible(FALSE);
+    }
+#endif
+    ShowWindow(hwnd_, SW_HIDE);
+}
+
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+bool DesktopGui::TryLoadWebView2Loader() {
+    if (createWebView2EnvProc_) return true;
+    const std::wstring exeDir = GetExeDirW();
+    if (!exeDir.empty()) {
+        const std::wstring localDll = (std::filesystem::path(exeDir) / L"WebView2Loader.dll").wstring();
+        webviewLoaderMod_ = LoadLibraryW(localDll.c_str());
+    }
+    if (!webviewLoaderMod_) {
+        webviewLoaderMod_ = LoadLibraryW(L"WebView2Loader.dll");
+    }
+    if (!webviewLoaderMod_) return false;
+    createWebView2EnvProc_ = reinterpret_cast<void*>(
+        GetProcAddress(webviewLoaderMod_, "CreateCoreWebView2EnvironmentWithOptions"));
+    if (!createWebView2EnvProc_) {
+        FreeLibrary(webviewLoaderMod_);
+        webviewLoaderMod_ = nullptr;
+        return false;
+    }
+    return true;
+}
+
+void DesktopGui::UpdateWebViewBounds() {
+    if (!webviewController_ || !hwnd_) return;
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    webviewController_->put_Bounds(rc);
+}
+
+void DesktopGui::ShutdownWebView2() {
+    if (webview_) {
+        webview_->Release();
+        webview_ = nullptr;
+    }
+    if (webviewController_) {
+        webviewController_->Close();
+        webviewController_->Release();
+        webviewController_ = nullptr;
+    }
+}
+
+void DesktopGui::FallbackToClassicControls(const std::string& reason) {
+    ShutdownWebView2();
+    webViewMode_ = false;
+    app_.AddLog("WebView2 初始化未启用（" + reason + "），已自动回退至经典桌面控制台并打开浏览器。");
+
+    if (!hwnd_) return;
+    ApplyDarkTitleBar(false);
+    SetClassLongPtrW(hwnd_, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1)));
+    SetWindowTextW(hwnd_, L"VTS Texture Gradient Studio — 纹理预设与快捷键控制台");
+
+    const int w = Scale(660);
+    const int h = Scale(640);
+    RECT wa{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    const int px = wa.left + std::max(20, static_cast<int>((wa.right - wa.left - w) / 2));
+    const int py = wa.top + std::max(20, static_cast<int>((wa.bottom - wa.top - h) / 2));
+    SetWindowPos(hwnd_, nullptr, px, py, w, h, SWP_NOZORDER | SWP_FRAMECHANGED);
+
+    if (!classicControlsCreated_) {
+        CreateControls();
+    }
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    LayoutControls(rc.right - rc.left, rc.bottom - rc.top);
+    InvalidateRect(hwnd_, nullptr, TRUE);
+    RefreshUiFromSnapshot();
+    OpenWebEditorInBrowser();
+}
+
+void DesktopGui::InitWebView2Async() {
+    auto createEnv = reinterpret_cast<CreateWebView2EnvFn>(createWebView2EnvProc_);
+    if (!createEnv) {
+        FallbackToClassicControls("缺少 WebView2Loader.dll");
+        return;
+    }
+
+    const std::wstring userDataDir = GetWebView2UserDataFolder();
+    const auto token = aliveToken_;
+
+    auto* envHandler = new EnvCompletedHandler(
+        [this, token](HRESULT envHr, ICoreWebView2Environment* env) -> HRESULT {
+            if (!token->load() || !hwnd_ || !IsWindow(hwnd_)) return S_OK;
+            if (FAILED(envHr) || !env) {
+                std::ostringstream oss;
+                oss << "Edge WebView2 Runtime 不可用 (0x" << std::hex << static_cast<unsigned long>(envHr) << ")";
+                FallbackToClassicControls(oss.str());
+                return S_OK;
+            }
+
+            auto* ctrlHandler = new ControllerCompletedHandler(
+                [this, token](HRESULT ctrlHr, ICoreWebView2Controller* controller) -> HRESULT {
+                    if (!token->load() || !hwnd_ || !IsWindow(hwnd_)) {
+                        if (controller) controller->Close();
+                        return S_OK;
+                    }
+                    if (FAILED(ctrlHr) || !controller) {
+                        std::ostringstream oss;
+                        oss << "创建 WebView2 视图失败 (0x" << std::hex << static_cast<unsigned long>(ctrlHr) << ")";
+                        FallbackToClassicControls(oss.str());
+                        return S_OK;
+                    }
+
+                    webviewController_ = controller;
+                    webviewController_->AddRef();
+
+                    if (FAILED(webviewController_->get_CoreWebView2(&webview_)) || !webview_) {
+                        FallbackToClassicControls("获取 CoreWebView2 实例失败");
+                        return S_OK;
+                    }
+
+                    // Match dark theme background (#111318) to avoid any white flash on startup
+                    ICoreWebView2Controller2* ctrl2 = nullptr;
+                    if (SUCCEEDED(webviewController_->QueryInterface(IID_ICoreWebView2Controller2, reinterpret_cast<void**>(&ctrl2))) && ctrl2) {
+                        COREWEBVIEW2_COLOR bg{255, 17, 19, 24};
+                        ctrl2->put_DefaultBackgroundColor(bg);
+                        ctrl2->Release();
+                    }
+
+                    // Native desktop-app feel: disable browser context menus, zoom & accelerator keys
+                    ICoreWebView2Settings* settings = nullptr;
+                    if (SUCCEEDED(webview_->get_Settings(&settings)) && settings) {
+                        settings->put_AreDefaultContextMenusEnabled(FALSE);
+                        settings->put_IsStatusBarEnabled(FALSE);
+                        settings->put_IsZoomControlEnabled(FALSE);
+                        settings->put_AreDevToolsEnabled(allowDevTools_ ? TRUE : FALSE);
+
+                        ICoreWebView2Settings3* settings3 = nullptr;
+                        if (SUCCEEDED(settings->QueryInterface(IID_ICoreWebView2Settings3, reinterpret_cast<void**>(&settings3))) && settings3) {
+                            settings3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
+                            settings3->Release();
+                        }
+                        settings->Release();
+                    }
+
+                    UpdateWebViewBounds();
+                    const BOOL visibleNow = (IsWindowVisible(hwnd_) && !IsIconic(hwnd_)) ? TRUE : FALSE;
+                    webviewController_->put_IsVisible(visibleNow);
+
+                    const std::string targetUrl = app_.uiUrl + "/?desktop=1";
+                    webview_->Navigate(Utf8ToWide(targetUrl).c_str());
+                    app_.AddLog("一体化桌面工作台已就绪 (Edge WebView2)。");
+                    RefreshUiFromSnapshot();
+                    return S_OK;
+                });
+
+            const HRESULT hr = env->CreateCoreWebView2Controller(hwnd_, ctrlHandler);
+            ctrlHandler->Release();
+            if (FAILED(hr)) {
+                FallbackToClassicControls("启动 WebView2 Controller 失败");
+            }
+            return S_OK;
+        });
+
+    const HRESULT hr = createEnv(nullptr,
+                                 userDataDir.empty() ? nullptr : userDataDir.c_str(),
+                                 nullptr,
+                                 envHandler);
+    envHandler->Release();
+    if (FAILED(hr)) {
+        std::ostringstream oss;
+        oss << "未检测到 Edge WebView2 Runtime (0x" << std::hex << static_cast<unsigned long>(hr) << ")";
+        FallbackToClassicControls(oss.str());
+    }
+}
+#endif
 
 int DesktopGui::Scale(int logicalPx) const {
     return MulDiv(logicalPx, dpi_, 96);
@@ -305,14 +622,30 @@ HICON DesktopGui::CreateStudioIcon() {
     return icon ? icon : LoadIconW(nullptr, IDI_APPLICATION);
 }
 
-bool DesktopGui::Create(bool startMinimized) {
+bool DesktopGui::Create(bool startMinimized, bool preferClassicGui, bool allowDevTools) {
+    allowDevTools_ = allowDevTools;
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
     icc.dwICC = ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES;
     InitCommonControlsEx(&icc);
 
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+    if (!preferClassicGui) {
+        const HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (SUCCEEDED(comHr)) {
+            comInitialized_ = true;
+        }
+        if (TryLoadWebView2Loader()) {
+            webViewMode_ = true;
+        }
+    }
+#else
+    (void)preferClassicGui;
+#endif
+
     HINSTANCE hInst = GetModuleHandleW(nullptr);
     hIcon_ = CreateStudioIcon();
+    darkBgBrush_ = CreateSolidBrush(RGB(17, 19, 24));
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -322,7 +655,7 @@ bool DesktopGui::Create(bool startMinimized) {
     wc.hIcon = hIcon_;
     wc.hIconSm = hIcon_;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.hbrBackground = webViewMode_ ? darkBgBrush_ : reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     wc.lpszClassName = L"VtsTextureGradientStudioMainWnd";
     RegisterClassExW(&wc);
 
@@ -334,17 +667,30 @@ bool DesktopGui::Create(bool startMinimized) {
         ReleaseDC(nullptr, screenDc);
     }
 
-    const int w = Scale(660);
-    const int h = Scale(640);
-    const int sx = GetSystemMetrics(SM_CXSCREEN);
-    const int sy = GetSystemMetrics(SM_CYSCREEN);
-    const int px = std::max(40, (sx - w) / 2);
-    const int py = std::max(40, (sy - h) / 2);
+    RECT wa{};
+    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) {
+        wa = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    }
+    const int workW = std::max(800, static_cast<int>(wa.right - wa.left));
+    const int workH = std::max(600, static_cast<int>(wa.bottom - wa.top));
+
+    const int w = webViewMode_
+        ? std::min(Scale(1380), (workW * 92) / 100)
+        : Scale(660);
+    const int h = webViewMode_
+        ? std::min(Scale(860), (workH * 92) / 100)
+        : Scale(640);
+    const int px = wa.left + std::max(20, (workW - w) / 2);
+    const int py = wa.top + std::max(20, (workH - h) / 2);
+
+    const wchar_t* title = webViewMode_
+        ? L"VTS Texture Gradient Studio"
+        : L"VTS Texture Gradient Studio — 纹理预设与快捷键控制台";
 
     hwnd_ = CreateWindowExW(
         0,
         wc.lpszClassName,
-        L"VTS Texture Gradient Studio — 纹理预设与快捷键控制台",
+        title,
         WS_OVERLAPPEDWINDOW,
         px, py, w, h,
         nullptr, nullptr, hInst, this);
@@ -360,14 +706,18 @@ bool DesktopGui::Create(bool startMinimized) {
                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                             CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
 
-    CreateControls();
     SetupTrayIcon();
-
-    RECT rc{};
-    GetClientRect(hwnd_, &rc);
-    LayoutControls(rc.right - rc.left, rc.bottom - rc.top);
     SyncGlobalHotkeysOnUiThread();
-    RefreshUiFromSnapshot();
+
+    if (webViewMode_) {
+        ApplyDarkTitleBar(true);
+    } else {
+        CreateControls();
+        RECT rc{};
+        GetClientRect(hwnd_, &rc);
+        LayoutControls(rc.right - rc.left, rc.bottom - rc.top);
+        RefreshUiFromSnapshot();
+    }
 
     if (!startMinimized) {
         ShowWindow(hwnd_, SW_SHOW);
@@ -375,6 +725,12 @@ bool DesktopGui::Create(bool startMinimized) {
     } else {
         ShowWindow(hwnd_, SW_HIDE);
     }
+
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+    if (webViewMode_) {
+        InitWebView2Async();
+    }
+#endif
     return true;
 }
 
@@ -406,6 +762,10 @@ void DesktopGui::RequestQuit() {
     if (hwnd_) PostMessageW(hwnd_, WM_APP_QUIT_NOW, 0, 0);
 }
 
+void DesktopGui::RequestHideToTray() {
+    if (hwnd_) PostMessageW(hwnd_, WM_APP_HIDE_TRAY, 0, 0);
+}
+
 void DesktopGui::OpenWebEditorInBrowser() {
     const std::wstring wUrl = Utf8ToWide(app_.uiUrl);
     if (!wUrl.empty()) {
@@ -414,6 +774,8 @@ void DesktopGui::OpenWebEditorInBrowser() {
 }
 
 void DesktopGui::CreateControls() {
+    if (classicControlsCreated_) return;
+    classicControlsCreated_ = true;
     HINSTANCE hInst = GetModuleHandleW(nullptr);
     auto makeCtrl = [&](const wchar_t* cls, const wchar_t* text, DWORD style, DWORD exStyle, int id, HFONT font) -> HWND {
         HWND c = CreateWindowExW(exStyle, cls, text, style | WS_CHILD | WS_VISIBLE,
@@ -559,6 +921,29 @@ void DesktopGui::SyncGlobalHotkeysOnUiThread() {
 
 void DesktopGui::RefreshUiFromSnapshot() {
     const GuiSnapshot snap = app_.GetGuiSnapshot();
+    UpdateTrayTooltip(snap.activeTextureSetName);
+
+    if (webViewMode_) {
+        if (hwnd_) {
+            std::string title = "VTS Texture Gradient Studio";
+            if (snap.modelLoaded) {
+                title += " — " + snap.modelName;
+                if (!snap.activeTextureSetName.empty()) {
+                    title += " · " + snap.activeTextureSetName;
+                }
+            }
+            SetWindowTextW(hwnd_, Utf8ToWide(title).c_str());
+        }
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+        if (webview_) {
+            webview_->ExecuteScript(
+                L"if(window.__onDesktopStateDirty){window.__onDesktopStateDirty();}", nullptr);
+        }
+#endif
+        return;
+    }
+
+    if (!classicControlsCreated_ || !listSets_) return;
 
     // Remember selected row ID across refreshes
     std::string prevSelectedId;
@@ -726,8 +1111,8 @@ void DesktopGui::ShowTrayContextMenu() {
     if (!menu) return;
 
     const GuiSnapshot snap = app_.GetGuiSnapshot();
-    AppendMenuW(menu, MF_STRING, IDM_TRAY_SHOW, L"显示控制台窗口");
-    AppendMenuW(menu, MF_STRING, IDM_TRAY_OPEN_WEB, L"打开渐变编辑器 (Web UI)");
+    AppendMenuW(menu, MF_STRING, IDM_TRAY_SHOW, webViewMode_ ? L"显示主窗口" : L"显示控制台窗口");
+    AppendMenuW(menu, MF_STRING, IDM_TRAY_OPEN_WEB, L"在外部浏览器打开 (Web UI)");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     if (snap.modelLoaded && !snap.rows.empty()) {
@@ -1060,16 +1445,38 @@ LRESULT CALLBACK DesktopGui::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
 LRESULT DesktopGui::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+    case WM_SETFOCUS:
+        if (webViewMode_) {
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+            if (webviewController_) {
+                webviewController_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+#endif
+            return 0;
+        }
+        break;
+
     case WM_SIZE:
-        if (wParam != SIZE_MINIMIZED) {
+        if (webViewMode_) {
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+            if (webviewController_) {
+                if (wParam == SIZE_MINIMIZED) {
+                    webviewController_->put_IsVisible(FALSE);
+                } else {
+                    webviewController_->put_IsVisible(TRUE);
+                    UpdateWebViewBounds();
+                }
+            }
+#endif
+        } else if (wParam != SIZE_MINIMIZED && classicControlsCreated_) {
             LayoutControls(LOWORD(lParam), HIWORD(lParam));
         }
         return 0;
 
     case WM_GETMINMAXINFO: {
         auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
-        mmi->ptMinTrackSize.x = Scale(580);
-        mmi->ptMinTrackSize.y = Scale(520);
+        mmi->ptMinTrackSize.x = webViewMode_ ? Scale(960) : Scale(580);
+        mmi->ptMinTrackSize.y = webViewMode_ ? Scale(620) : Scale(520);
         return 0;
     }
 
@@ -1086,6 +1493,10 @@ LRESULT DesktopGui::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         RefreshUiFromSnapshot();
         return 0;
 
+    case WM_APP_HIDE_TRAY:
+        HideToTray();
+        return 0;
+
     case WM_APP_QUIT_NOW:
         forceExit_ = true;
         DestroyWindow(hwnd_);
@@ -1093,9 +1504,7 @@ LRESULT DesktopGui::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_APP_TRAY:
         if (lParam == WM_LBUTTONDBLCLK) {
-            ShowWindow(hwnd_, SW_SHOW);
-            ShowWindow(hwnd_, SW_RESTORE);
-            SetForegroundWindow(hwnd_);
+            ShowFromTray();
         } else if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
             ShowTrayContextMenu();
         }
@@ -1129,9 +1538,7 @@ LRESULT DesktopGui::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         if (id == IDM_TRAY_SHOW) {
-            ShowWindow(hwnd_, SW_SHOW);
-            ShowWindow(hwnd_, SW_RESTORE);
-            SetForegroundWindow(hwnd_);
+            ShowFromTray();
             return 0;
         }
         if (id == IDM_TRAY_TOGGLE_HK) {
@@ -1199,7 +1606,7 @@ LRESULT DesktopGui::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             minToTray = app_.presets.GetAppConfig().minimizeToTray;
         }
         if (!forceExit_ && minToTray && trayAdded_) {
-            ShowWindow(hwnd_, SW_HIDE);
+            HideToTray();
             app_.AddLog("窗口已最小化至系统托盘，全局快捷键与 VTS 联动持续生效中。");
             return 0;
         }
@@ -1208,6 +1615,10 @@ LRESULT DesktopGui::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 
     case WM_DESTROY:
+        if (aliveToken_) aliveToken_->store(false);
+#ifdef VTS_GRAD_HAS_WEBVIEW2
+        ShutdownWebView2();
+#endif
         hotkeyRegistry_.UnregisterAll(hwnd_);
         RemoveTrayIcon();
         running_.store(false);

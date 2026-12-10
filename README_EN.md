@@ -38,7 +38,7 @@ A mandatory 3-point acknowledgement modal locks editing and disk writes whenever
 
 | Area | Capabilities |
 | --- | --- |
-| **Native Desktop GUI & System Tray** | Zero-dependency Win32 control window (replaces raw console), live VTS & model status, quick saved texture set switcher, native hotkey capture dialog, live activity log, and minimize-to-tray background mode with quick-switch tray menu |
+| **Unified Desktop App & System Tray** | Native dark-mode desktop window powered by Windows built-in Edge WebView2 (with automatic fallback to classic Win32 console + browser), integrating the full gradient editor, collapsible live console/log drawer, interactive bilingual **User Guide**, and minimize-to-tray quick-switch menu |
 | **Custom Color Presets** | 9 built-in artistic presets plus persistent user custom color presets (`vts_grad_color_presets.json`) with optional blend mode/level capture, one-click apply, delete, and JSON import/export |
 | **Saved Texture Sets** | Save multiple full-resolution adjusted texture snapshots per model (`<modelDir>/piylive_texture_presets/`) with thumbnails and full layer recipes; reload any set back into the editor non-destructively on top of the original backup |
 | **VTS One-Click Hotkey Switching** | Dual-mode switching inside VTube Studio: **Windows Global Hotkeys** (`RegisterHotKey`, e.g., `Ctrl+Alt+1` / `F8` / `Num1`, works while VTS/games/OBS are focused, including Restore Original and Cycle Next) + optional **VTS Hotkey Event Sync** (`HotkeyTriggeredEvent`) |
@@ -59,13 +59,14 @@ A mandatory 3-point acknowledgement modal locks editing and disk writes whenever
 ## Quick Start (Windows Release)
 
 1. Download the Windows x64 release archive from [Releases](https://github.com/KAL0st/vts-texture-gradient-studio/releases) and extract it anywhere.
-2. Launch **VTube Studio**, open Settings (gear icon), enable **Start API (port `8001`)**, and load your Live2D model.
-3. Run `VtsTextureGradientStudio.exe` to open the native Desktop Console, and click **Allow** in VTube Studio's plugin authorization popup.
-4. Click **Open Gradient Editor (Web)** in the Desktop Console, review and confirm the 3 pre-edit safety notices, and edit your model:
+2. Launch **VTube Studio**, open Settings (gear icon), enable **Start API** (default port `8001`; custom ports are supported and automatically remembered), and load your Live2D model.
+3. Double-click `VtsTextureGradientStudio.exe` to open the **unified desktop studio window** (click **English** at the top-right to switch language; click **📖 User Guide** anytime for an interactive walkthrough), and click **Allow** in VTube Studio's plugin authorization popup.
+4. Review and confirm the 3 pre-edit safety notices, then edit your model directly inside the window:
    - Save reusable gradient palettes via **+ Save Colors** (Custom Color Presets);
    - Save full adjusted texture looks via **Save as Texture Set Preset (Hotkey Switchable)**;
-   - Open **⌨ Hotkeys** (or use **Set Hotkey...** in the Desktop Console) to bind Windows global shortcuts or VTS native hotkeys to each saved texture set, Restore Original, or Cycle Next.
-5. Minimize the Desktop Console to the system tray and switch textures inside VTube Studio with a single keypress!
+   - Open **⌨ Hotkeys** to bind Windows global shortcuts or VTS native hotkeys to each saved texture set, Restore Original, or Cycle Next;
+   - Click **🖥 Console** (or the bottom status bar) to inspect live logs and tray/hotkey toggles.
+5. Close the window (or click **To Tray**) to minimize to the system tray and switch textures inside VTube Studio with a single keypress!
 
 ---
 
@@ -74,28 +75,30 @@ A mandatory 3-point acknowledgement modal locks editing and disk writes whenever
 After atomically replacing the texture PNG file(s), the plugin automatically refreshes VTube Studio using a smart dual-mode strategy:
 
 1. **Recommended — Seamless `ReloadTextures` Hotkey**:
-   - In VTube Studio, open your model's **Hotkeys** tab and add a new hotkey with action **Reload Textures** (you do **not** need to bind any keyboard shortcut to it).
-   - The plugin detects and caches this hotkey via `HotkeysInCurrentModelRequest` and triggers it via `HotkeyTriggerRequest`, hot-swapping textures in-place in milliseconds without resetting expressions, physics, or model position.
+   - In VTube Studio, open your model's **Hotkeys** tab (film icon) and add a new hotkey with action **Reload current model textures** (`ReloadTextures`) — you do **not** need to bind any keyboard shortcut to it, just keep the hotkey enabled.
+   - Click **Sync Model** in the studio; the left panel turns green (`✓ Detected VTS "ReloadTextures" hotkey`). The plugin triggers this hotkey via `HotkeyTriggerRequest`, reloading textures in-place without resetting expressions, physics, or model position.
 2. **Automatic Fallback — `ModelLoadRequest`**:
-   - If no `ReloadTextures` hotkey is configured on the model, the plugin automatically calls `ModelLoadRequest` with the current `modelID` so VTube Studio immediately loads the newly saved textures.
+   - If no `ReloadTextures` hotkey is configured on the model, the plugin automatically calls `ModelLoadRequest` with the current `modelID` so VTube Studio immediately loads the newly saved textures (note: a full model reload causes the avatar to briefly disappear and fade back in).
 
 ---
 
 ## Command-Line Options
 
 ```text
-VtsTextureGradientStudio.exe [--port 18088] [--vts-host 127.0.0.1] [--vts-port 8001] [--open-browser | --no-browser] [--minimized] [--no-gui] [--model path/to/model.model3.json]
+VtsTextureGradientStudio.exe [--port 18088] [--vts-host 127.0.0.1] [--vts-port 8001] [--open-browser | --no-browser] [--minimized] [--classic-gui] [--no-gui] [--devtools] [--model path/to/model.model3.json]
 ```
 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--port <N>` | `18088` | Local loopback HTTP port for the Studio Web UI (`127.0.0.1`) |
-| `--vts-host <IP>` | `127.0.0.1` | VTube Studio WebSocket API host |
-| `--vts-port <N>` | `8001` | VTube Studio WebSocket API port |
-| `--open-browser` | off | Automatically open the Web Studio editor in the default browser on startup |
-| `--no-browser` | off | Do not automatically open the Web Studio editor on startup |
+| `--vts-host <IP>` | `127.0.0.1` | VTube Studio WebSocket API host (saved automatically on connect) |
+| `--vts-port <N>` | `8001` | VTube Studio WebSocket API port (saved automatically on connect) |
+| `--open-browser` | off | Also open the Web Studio editor in the default browser on startup |
+| `--no-browser` | off | Do not automatically open an external browser on startup |
 | `--minimized` | off | Start directly minimized to the system tray |
-| `--no-gui` | off | Run in headless mode without the native desktop window |
+| `--classic-gui` | off | Force the classic Win32 console window instead of embedded Edge WebView2 |
+| `--no-gui` | off | Run in headless mode without the desktop window |
+| `--devtools` | off | Allow WebView2 DevTools (F12) inside the desktop window |
 | `--model <path>` | *(none)* | Pre-load a specific `.model3.json` file immediately on startup |
 
 ---
@@ -148,7 +151,8 @@ vts-texture-gradient-studio/
 
 ## Troubleshooting
 
-- **Cannot connect to VTube Studio**: Confirm VTube Studio is running, **Start API** is turned ON in VTS Settings, and the port matches `8001`.
+- **Cannot connect to VTube Studio**: Confirm VTube Studio is running, **Start API** is turned ON in VTS Settings, and the port in the top bar matches VTS (default `8001`; custom ports are remembered automatically).
+- **Model briefly disappears and reappears during hot-reload**: Add a **Reload current model textures** (`ReloadTextures`) hotkey in VTube Studio (no key bind needed) and click **Sync Model** so the plugin avoids full model reloads. Even with the hotkey, reloading large 4K/8K PNGs in VTS may cause a brief flicker — this is normal VTS behavior.
 - **Model file not auto-detected**: If your model lives outside VTS's default `StreamingAssets/Live2DModels` folder, click **Open `.model3.json`** in the top bar to load it directly.
 - **Want to revert edits**: Click **Restore Originals** in the left panel to restore the original PNGs from `<modelDir>/piylive_texture_backup/` and automatically hot-reload VTS.
 

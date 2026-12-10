@@ -149,19 +149,21 @@ bool AppController::LoadModelFile(const std::string& model3Path, std::string& ou
 bool AppController::ConnectVts(const std::string& host, int port, std::string& outError, std::string& outWarning) {
     outError.clear();
     outWarning.clear();
+    if (!host.empty() && port >= 1 && port <= 65535) {
+        std::lock_guard<std::mutex> lk(engineMu);
+        StudioAppConfig cfg = presets.GetAppConfig();
+        if (cfg.vtsHost != host || cfg.vtsPort != port) {
+            cfg.vtsHost = host;
+            cfg.vtsPort = port;
+            presets.SetAppConfig(cfg);
+            std::string ignored;
+            presets.SaveAppConfigFile(ignored);
+        }
+    }
     if (!vts.ConnectAndAuthenticate(host, port, tokenFilePath, outError)) {
         AddLog("连接 VTS 失败: " + outError);
         NotifyStateChanged();
         return false;
-    }
-    {
-        std::lock_guard<std::mutex> lk(engineMu);
-        StudioAppConfig cfg = presets.GetAppConfig();
-        cfg.vtsHost = host;
-        cfg.vtsPort = port;
-        presets.SetAppConfig(cfg);
-        std::string ignored;
-        presets.SaveAppConfigFile(ignored);
     }
     AddLog("已连接并认证 VTube Studio (" + host + ":" + std::to_string(port) + ")");
     SyncVtsModelAndLoad(outWarning);

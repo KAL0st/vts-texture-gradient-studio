@@ -30,3 +30,10 @@ This project incorporates or interfaces with the following third-party software 
 ## 4. VTube Studio Public API
 - **Website**: https://github.com/DenchiSoft/VTubeStudio
 - **Notice**: This is an independent community plugin that communicates with VTube Studio over its official local WebSocket Public API (`ws://127.0.0.1:8001`). It is not affiliated with or endorsed by DenchiSoft.
+
+---
+
+## 5. Microsoft Edge WebView2 SDK (Optional, NOT included in source repository)
+- **Website**: https://developer.microsoft.com/en-us/microsoft-edge/webview2/
+- **License**: Microsoft Edge WebView2 SDK License (BSD-style / Microsoft Redistributable Terms)
+- **Notice**: Pre-built Windows binary packages optionally include Microsoft's `WebView2Loader.dll` to embed the Studio Web UI directly inside the native desktop window using the system-installed Edge WebView2 Runtime.

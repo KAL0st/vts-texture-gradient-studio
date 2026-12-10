@@ -1,5 +1,6 @@
-# Build outputs
+# Build & local packaging outputs
 build/
+dist/
 out/
 x64/
 Debug/
@@ -14,8 +15,9 @@ Release/
 *.dll
 *.zip
 
-# Proprietary Live2D SDK (never commit; download from Live2D official site)
+# Proprietary / downloaded native SDKs (never commit)
 third_party/CubismSdkForNative/
+third_party/webview2/
 
 # Local runtime tokens, caches & logs
 .vts_auth_token.json
